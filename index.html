@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>학급 퍼포먼스 대회 심사</title>
+<script src="config.js"></script>
+<style>
+  :root{
+    --red:#c8432f; --red-d:#9e2f1f; --ink:#1d1f24; --sub:#6b7078; --line:#e4e6ea;
+    --bg:#f6f6f4; --card:#fff; --ok:#1f8a4c; --blue:#2453a6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+    -webkit-text-size-adjust:100%}
+  button{font:inherit;cursor:pointer}
+  input,select,textarea{font:inherit}
+  .wrap{max-width:720px;margin:0 auto;padding:16px 16px 120px}
+  header.top{background:var(--red);color:#fff;padding:18px 16px 16px}
+  header.top .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:12px}
+  header.top h1{margin:0;font-size:20px;letter-spacing:-.3px}
+  header.top .s{font-size:13px;opacity:.85;margin-top:2px}
+  header.top .grow{flex:1}
+  .chip{display:inline-block;font-size:12px;padding:3px 8px;border-radius:99px;background:#eee;color:#333;white-space:nowrap}
+  .chip.ok{background:#e2f4ea;color:var(--ok)}
+  .chip.no{background:#eee;color:#888}
+  .chip.live{background:var(--red);color:#fff}
+  .chip.warn{background:#fff2d6;color:#8a5a00}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+  .btn{border:0;border-radius:12px;padding:12px 16px;background:var(--ink);color:#fff;font-weight:600}
+  .btn.red{background:var(--red)}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .btn.sm{padding:7px 10px;font-size:13px;border-radius:9px}
+  .btn:disabled{opacity:.4;cursor:default}
+  .btn.block{display:block;width:100%}
+  .muted{color:var(--sub);font-size:13px}
+  h2{font-size:18px;margin:20px 0 8px}
+  h3{font-size:16px;margin:0 0 4px}
+  .row{display:flex;gap:8px;align-items:center}
+  .row.wrap2{flex-wrap:wrap}
+  .grow{flex:1}
+  .banner{background:#fff2d6;color:#6b4600;border-radius:12px;padding:10px 14px;font-size:13px;margin:12px 0}
+  .home-btn{display:block;width:100%;text-align:left;padding:20px;margin:12px 0;border-radius:16px;border:1px solid var(--line);background:#fff}
+  .home-btn b{font-size:18px;display:block;margin-bottom:4px}
+  label.f{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+  .inp{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  .pin{font-size:24px;letter-spacing:10px;text-align:center}
+  /* class list */
+  .cls{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+  .cls.live{border:2px solid var(--red)}
+  .cls.off{opacity:.55}
+  .cls .no{width:40px;height:40px;border-radius:10px;background:#f1e3df;color:var(--red-d);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+  .cls .t{font-weight:700}
+  .cls .d{font-size:13px;color:var(--sub);margin-top:2px}
+  /* scoring */
+  .crit{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+  .crit .hd{display:flex;align-items:baseline;gap:8px}
+  .crit .hd b{font-size:17px}
+  .crit .val{margin-left:auto;font-size:22px;font-weight:800;color:var(--red)}
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+  .sb{padding:12px 0;border-radius:10px;border:1px solid var(--line);background:#fafafa;font-weight:700;font-size:16px}
+  .sb.on{background:var(--red);color:#fff;border-color:var(--red)}
+  .sticky{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+  .sticky .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:12px}
+  .total{font-size:28px;font-weight:800}
+  .info{background:#fff;border-radius:14px;padding:16px;border-left:6px solid var(--red);margin-top:12px}
+  .info .big{font-size:22px;font-weight:800}
+  .info .song{color:var(--red-d);font-weight:600;margin-top:4px}
+  .info p{margin:8px 0 0;white-space:pre-wrap;line-height:1.5}
+  /* admin */
+  .tabs{display:flex;gap:6px;overflow:auto;margin:12px 0}
+  .tab{padding:9px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;white-space:nowrap}
+  .tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  table{border-collapse:collapse;width:100%;font-size:14px;background:#fff}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:center}
+  th{background:#fafafa;font-weight:600;font-size:13px}
+  td.l,th.l{text-align:left}
+  .scroll{overflow:auto;border:1px solid var(--line);border-radius:12px}
+  .x{color:#aaa;text-decoration:line-through}
+  .award{font-weight:800}
+  .a0{color:#b8860b}.a1{color:#c79a00}.a2{color:#7a8794}.a3{color:#a0522d}
+  .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  /* present */
+  body.present{background:#14161b;color:#fff}
+  .pres{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center}
+  .pres .ttl{font-size:clamp(28px,4vw,56px);font-weight:800;letter-spacing:-1px}
+  .pres .st{font-size:clamp(16px,1.8vw,26px);opacity:.7;margin-top:8px}
+  .pres .now{margin-top:48px;font-size:clamp(20px,2.4vw,34px);opacity:.75}
+  .pres .nowc{font-size:clamp(48px,8vw,120px);font-weight:900;color:#ff6b55;margin-top:8px}
+  .pres .nows{font-size:clamp(20px,2.6vw,38px);margin-top:8px}
+  .stage{width:100%;max-width:1400px;margin-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:20px 40px}
+  .stage .t0,.stage .t3{grid-column:span 2}
+  .tier{animation:pop .6s ease both}
+  .tier .nm{font-size:clamp(20px,2.2vw,36px);font-weight:800;margin-bottom:8px}
+  .tier .cs{display:flex;flex-wrap:wrap;justify-content:center;gap:14px}
+  .tier .c{background:#262a33;border-radius:16px;padding:10px 22px;font-size:clamp(20px,2.4vw,38px);font-weight:800}
+  .tier .c small{display:block;font-size:.5em;font-weight:500;opacity:.7;margin-top:4px}
+  .tier.t0 .c{background:linear-gradient(135deg,#ffcf4a,#ff8a3d);color:#2a1600;font-size:clamp(40px,6vw,96px);padding:16px 48px}
+  .tier.t0 .nm{color:#ffcf4a;font-size:clamp(28px,3.4vw,56px)}
+  .tier.t1 .nm{color:#ffd76a}.tier.t2 .nm{color:#d6dde6}.tier.t3 .nm{color:#e6a77a}
+  @keyframes pop{from{opacity:0;transform:scale(.8) translateY(20px)}to{opacity:1;transform:none}}
+  .fs{position:fixed;right:14px;bottom:14px;opacity:.3;background:#333;color:#fff;border:0;border-radius:8px;padding:8px 12px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+
+<script type="module">
+const CFG = window.APP_CONFIG || {};
+const CRIT = CFG.criteria;
+const MAXSUM = CRIT.reduce((a, c) => a + c.max, 0);
+
+/* ---------------- 저장소 (Firebase 또는 데모용 localStorage) ---------------- */
+const useFirebase = CFG.firebase && CFG.firebase.databaseURL;
+let store;
+if (useFirebase) {
+  const V = "10.12.2";
+  const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+  const fdb = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-database.js`);
+  const db = fdb.getDatabase(initializeApp(CFG.firebase));
+  const root = "perf";
+  store = {
+    mode: "firebase",
+    subscribe(cb, onErr) {
+      fdb.onValue(fdb.ref(db, root), s => cb(s.val() || {}), onErr);
+      fdb.onValue(fdb.ref(db, ".info/connected"), s => setOnline(!!s.val()));
+    },
+    set: (p, v) => fdb.set(fdb.ref(db, `${root}/${p}`), v),
+    update: (p, obj) => fdb.update(fdb.ref(db, p ? `${root}/${p}` : root), obj),
+  };
+} else {
+  const KEY = "perf-demo";
+  const bc = "BroadcastChannel" in window ? new BroadcastChannel(KEY) : null;
+  let subs = [];
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  const emit = () => { const d = read(); subs.forEach(f => f(d)); };
+  const write = d => { localStorage.setItem(KEY, JSON.stringify(d)); emit(); bc && bc.postMessage(1); };
+  const setPath = (o, p, v) => {
+    const k = p.split("/"); let cur = o;
+    for (let i = 0; i < k.length - 1; i++) { if (typeof cur[k[i]] !== "object" || !cur[k[i]]) cur[k[i]] = {}; cur = cur[k[i]]; }
+    if (v === null || v === undefined) delete cur[k.at(-1)]; else cur[k.at(-1)] = v;
+  };
+  bc && (bc.onmessage = emit);
+  window.addEventListener("storage", e => e.key === KEY && emit());
+  store = {
+    mode: "demo",
+    subscribe(cb) { subs.push(cb); cb(read()); setOnline(true); },
+    async set(p, v) { const d = read(); setPath(d, p, JSON.parse(JSON.stringify(v))); write(d); },
+    async update(p, obj) { const d = read(); for (const [k, v] of Object.entries(obj)) setPath(d, p ? `${p}/${k}` : k, v); write(d); },
+  };
+}
+
+/* ---------------- 상태 ---------------- */
+let S = {};            // 전체 데이터
+let loaded = false;
+let online = true;
+let ui = { view: null, cid: null, draft: null, tab: "live", openRow: null, lastCurrent: undefined };
+function setOnline(v) { online = v; render(); }
+
+const $app = document.getElementById("app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 1800); }
+
+const classes = () => Object.entries(S.classes || {}).map(([id, c]) => ({ id, ...c })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+const judges = () => Object.entries(S.judges || {}).map(([id, j]) => ({ id, ...j })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, "ko"));
+const live = () => S.live || {};
+const scoreOf = (cid, jid) => (S.scores && S.scores[cid] && S.scores[cid][jid]) || null;
+const clsName = cid => (S.classes && S.classes[cid] && S.classes[cid].name) || cid;
+
+function route() { return (location.hash || "#").slice(1).split("/")[0]; }
+window.addEventListener("hashchange", () => { ui.cid = null; ui.draft = null; render(); });
+
+/* ---------------- 집계 ---------------- */
+function compute() {
+  const cls = classes();
+  const rows = cls.map(c => {
+    const list = Object.entries((S.scores || {})[c.id] || {})
+      .filter(([jid]) => S.judges && S.judges[jid] && S.judges[jid].homeroom !== c.id)
+      .map(([jid, s]) => ({ jid, name: S.judges[jid].name, total: s.total, s: s.s || {} }));
+    const sorted = [...list].sort((a, b) => a.total - b.total);
+    let excl = new Set();
+    if (sorted.length >= 3) { excl.add(sorted[0].jid); excl.add(sorted.at(-1).jid); }
+    const used = list.filter(x => !excl.has(x.jid));
+    const avg = used.length ? used.reduce((a, x) => a + x.total, 0) / used.length : null;
+    const tb = used.length ? used.reduce((a, x) => a + (+x.s[CFG.tieBreak] || 0), 0) / used.length : 0;
+    const expected = judges().filter(j => j.homeroom !== c.id).length;
+    return { c, list, excl, avg, tb, n: list.length, expected, minJ: sorted[0]?.jid, maxJ: sorted.at(-1)?.jid };
+  });
+  const r2 = x => Math.round(x * 1000) / 1000;
+  const ranked = rows.filter(r => r.avg !== null).sort((a, b) => r2(b.avg) - r2(a.avg) || r2(b.tb) - r2(a.tb));
+  ranked.forEach((r, i) => {
+    r.rank = i + 1;
+    const p = ranked[i - 1];
+    if (p && r2(p.avg) === r2(r.avg) && r2(p.tb) === r2(r.tb)) { r.rank = p.rank; r.tie = p.tie = true; }
+  });
+  // 시상 배정
+  let idx = 0;
+  CFG.awards.forEach((a, ai) => { for (let k = 0; k < a.count && idx < ranked.length; k++, idx++) { ranked[idx].award = a.name; ranked[idx].ai = ai; } });
+  const unranked = rows.filter(r => r.avg === null);
+  return { ranked, unranked, rows };
+}
+
+/* ---------------- 공통 ---------------- */
+function topbar(sub, right = "") {
+  return `<header class="top"><div class="in"><div class="grow"><h1>${esc(CFG.title)}</h1><div class="s">${esc(sub)}</div></div>${right}</div></header>`;
+}
+function banners() {
+  let h = "";
+  if (store.mode === "demo") h += `<div class="banner">데모 모드: 이 기기 브라우저 안에서만 저장됩니다. 여러 휴대폰으로 심사하려면 config.js에 Firebase 정보를 넣어 주세요.</div>`;
+  if (!online) h += `<div class="banner">인터넷 연결이 끊겼습니다. 다시 연결되면 자동으로 반영됩니다.</div>`;
+  return h;
+}
+
+/* ---------------- 홈 ---------------- */
+function viewHome() {
+  return topbar(CFG.subtitle) + `<div class="wrap">${banners()}
+    <a href="#judge"><button class="home-btn"><b>심사위원</b><span class="muted">이름과 PIN으로 들어가 학급별로 채점합니다</span></button></a>
+    <a href="#admin"><button class="home-btn"><b>관리자</b><span class="muted">공연 순서 · 진행 현황 · 학급/심사위원 설정 · 결과</span></button></a>
+    <a href="#present"><button class="home-btn"><b>발표 화면</b><span class="muted">강당 스크린용 (현재 무대 / 수상 발표)</span></button></a>
+  </div>`;
+}
+
+/* ---------------- 심사위원 ---------------- */
+const myJid = () => localStorage.getItem("perf-jid");
+function viewJudgeLogin() {
+  const js = judges();
+  if (!js.length) return topbar("심사위원 로그인") + `<div class="wrap">${banners()}<div class="card">아직 심사위원이 등록되지 않았습니다. 관리자에게 문의해 주세요.</div></div>`;
+  return topbar("심사위원 로그인") + `<div class="wrap">${banners()}
+    <div class="card">
+      <label class="f">이름</label>
+      <select id="lj" class="inp"><option value="">선택하세요</option>${js.map(j => `<option value="${esc(j.id)}">${esc(j.name)}${j.homeroom && !j.name.includes("담임") ? ` (${esc(clsName(j.homeroom))} 담임)` : ""}</option>`).join("")}</select>
+      <label class="f">PIN (4자리)</label>
+      <input id="lp" class="inp pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+      <div style="height:14px"></div>
+      <button class="btn red block" data-act="jlogin">들어가기</button>
+    </div></div>`;
+}
+function judgeLogin() {
+  const jid = document.getElementById("lj").value, pin = document.getElementById("lp").value.trim();
+  const j = S.judges && S.judges[jid];
+  if (!j) return toast("이름을 선택해 주세요");
+  if (String(j.pin) !== pin) return toast("PIN이 맞지 않습니다");
+  localStorage.setItem("perf-jid", jid); render();
+}
+
+function viewJudgeList(jid) {
+  const j = S.judges[jid], L = live(), cls = classes();
+  const done = cls.filter(c => c.id !== j.homeroom && scoreOf(c.id, jid)).length;
+  const need = cls.filter(c => c.id !== j.homeroom).length;
+  const right = `<button class="btn sm ghost" data-act="jlogout">로그아웃</button>`;
+  return topbar(`${j.name} 선생님 · ${done}/${need} 채점 완료`, right) + `<div class="wrap">${banners()}
+    ${L.locked ? `<div class="banner">채점이 마감되었습니다. 점수를 볼 수만 있습니다.</div>` : ""}
+    ${j.homeroom ? `<div class="muted">담임 학급(${esc(clsName(j.homeroom))})은 심사에서 제외됩니다.</div>` : ""}
+    ${cls.map((c, i) => {
+      const mine = c.id === j.homeroom, sc = scoreOf(c.id, jid), isLive = L.current === c.id;
+      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${sc.total}점</span>` : `<span class="chip">미채점</span>`;
+      return `<button class="cls ${isLive ? "live" : ""} ${mine ? "off" : ""}" data-act="open" data-cid="${esc(c.id)}" ${mine ? "disabled" : ""}>
+        <div class="no">${i + 1}</div>
+        <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">지금 무대</span>` : ""}</div><div class="d">${esc(c.title || "")}</div></div>
+        ${st}</button>`;
+    }).join("")}
+  </div>`;
+}
+
+function viewJudgeScore(jid, cid) {
+  const c = { id: cid, ...S.classes[cid] }, L = live(), locked = !!L.locked;
+  const saved = scoreOf(cid, jid);
+  if (!ui.draft || ui.draft.cid !== cid) ui.draft = { cid, s: { ...(saved ? saved.s : {}) } };
+  const d = ui.draft.s;
+  const complete = CRIT.every(k => d[k.id] !== undefined);
+  const total = CRIT.reduce((a, k) => a + (+d[k.id] || 0), 0);
+  const idx = classes().findIndex(x => x.id === cid) + 1;
+  return topbar(`${S.judges[jid].name} 선생님 채점`, `<button class="btn sm ghost" data-act="back">목록</button>`) + `<div class="wrap">${banners()}
+    <div class="info">
+      <div class="muted">${idx}번째 순서 ${L.current === cid ? `<span class="chip live">지금 무대</span>` : ""}</div>
+      <div class="big">${esc(c.name)}</div>
+      ${c.title ? `<div class="song">${esc(c.title)}</div>` : ""}
+      ${c.desc ? `<p>${esc(c.desc)}</p>` : ""}
+    </div>
+    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : ""}
+    ${CRIT.map(k => {
+      const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v);
+      return `<div class="crit"><div class="hd"><b>${esc(k.name)}</b><span class="muted">${k.max}점</span><span class="val">${d[k.id] ?? "–"}</span></div>
+        <div class="muted" style="margin-top:4px">${esc(k.desc)}</div>
+        <div class="grid">${btns.map(v => `<button class="sb ${d[k.id] === v ? "on" : ""}" data-act="pick" data-k="${k.id}" data-v="${v}" ${locked ? "disabled" : ""}>${v}</button>`).join("")}</div></div>`;
+    }).join("")}
+  </div>
+  <div class="sticky"><div class="in">
+    <div><div class="muted">합계 / ${MAXSUM}</div><div class="total">${complete ? total : "–"}</div></div>
+    <div class="grow"></div>
+    ${saved ? `<span class="chip ok">제출됨</span>` : ""}
+    <button class="btn red" data-act="submit" ${!complete || locked ? "disabled" : ""}>${saved ? "수정 제출" : "제출"}</button>
+  </div></div>`;
+}
+
+async function submitScore() {
+  const jid = myJid(), cid = ui.draft.cid, s = ui.draft.s;
+  if (live().locked) return toast("채점이 마감되었습니다");
+  if (S.judges[jid].homeroom === cid) return toast("담임 학급은 심사할 수 없습니다");
+  const total = CRIT.reduce((a, k) => a + (+s[k.id] || 0), 0);
+  await store.set(`scores/${cid}/${jid}`, { s, total, ts: Date.now() });
+  toast(`${clsName(cid)} ${total}점 제출 완료`);
+  ui.cid = null; ui.draft = null; render();
+}
+
+function viewJudge() {
+  const jid = myJid();
+  if (!jid || !S.judges || !S.judges[jid]) return viewJudgeLogin();
+  // 관리자가 '지금 무대'를 바꾸면 그 학급으로 자동 이동
+  const cur = live().current || null;
+  const sv = ui.draft && scoreOf(ui.draft.cid, jid);
+  const unsaved = ui.draft && JSON.stringify(ui.draft.s) !== JSON.stringify((sv && sv.s) || {});
+  if (ui.lastCurrent !== undefined && cur !== ui.lastCurrent && cur && !unsaved && S.judges[jid].homeroom !== cur && S.classes[cur]) { ui.cid = cur; ui.draft = null; }
+  ui.lastCurrent = cur;
+  if (ui.cid && S.classes && S.classes[ui.cid]) return viewJudgeScore(jid, ui.cid);
+  return viewJudgeList(jid);
+}
+
+/* ---------------- 관리자 ---------------- */
+const isAdmin = () => sessionStorage.getItem("perf-admin") === "1";
+function viewAdmin() {
+  if (!isAdmin()) return topbar("관리자") + `<div class="wrap">${banners()}<div class="card">
+    <label class="f">관리자 PIN</label><input id="ap" class="inp pin" type="password" inputmode="numeric" autocomplete="off">
+    <div style="height:14px"></div><button class="btn block" data-act="alogin">들어가기</button></div></div>`;
+  if (!S.classes) return topbar("관리자") + `<div class="wrap">${banners()}<div class="card">
+    <h3>처음 설정</h3><p class="muted">${CFG.grade}학년 ${CFG.classCount}개 학급과 심사위원(부장, 담임 ${CFG.classCount}명, 초청 1명) 기본값을 만듭니다. 이름·PIN·학급 설명은 만든 뒤 수정할 수 있습니다.</p>
+    <button class="btn red block" data-act="init">기본값 만들기</button></div></div>`;
+  const tabs = [["live", "진행"], ["result", "결과"], ["present", "발표"], ["classes", "학급 정보"], ["judges", "심사위원"]];
+  return topbar("관리자", `<a href="#"><button class="btn sm ghost">처음</button></a>`) + `<div class="wrap">${banners()}
+    <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${ui.tab === k ? "on" : ""}" data-act="tab" data-t="${k}">${n}</button>`).join("")}</div>
+    ${({ live: adminLive, result: adminResult, present: adminPresent, classes: adminClasses, judges: adminJudges })[ui.tab]()}
+  </div>`;
+}
+
+function adminLive() {
+  const L = live(), cls = classes(), js = judges();
+  return `
+  <div class="card">
+    <div class="row"><h3 class="grow">채점 상태</h3>${L.locked ? `<span class="chip warn">마감됨</span>` : `<span class="chip ok">채점 중</span>`}</div>
+    <p class="muted">마감하면 심사위원이 더 이상 점수를 바꿀 수 없습니다.</p>
+    <button class="btn ${L.locked ? "ghost" : "red"} block" data-act="lock">${L.locked ? "마감 해제" : "채점 마감"}</button>
+  </div>
+  <h2>공연 순서 · 지금 무대</h2>
+  <p class="muted">'무대'를 누르면 심사위원 휴대폰이 그 학급 채점 화면으로 이동합니다.</p>
+  ${cls.map((c, i) => {
+    const isLive = L.current === c.id;
+    const exp = js.filter(j => j.homeroom !== c.id).length;
+    const got = js.filter(j => j.homeroom !== c.id && scoreOf(c.id, j.id)).length;
+    return `<div class="cls ${isLive ? "live" : ""}" style="cursor:default">
+      <div class="no">${i + 1}</div>
+      <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">지금 무대</span>` : ""}</div><div class="d">${c.title ? esc(c.title) + " · " : ""}채점 ${got}/${exp}</div></div>
+      <div class="row">
+        <button class="btn sm ghost" data-act="mv" data-cid="${c.id}" data-d="-1" ${i === 0 ? "disabled" : ""}>▲</button>
+        <button class="btn sm ghost" data-act="mv" data-cid="${c.id}" data-d="1" ${i === cls.length - 1 ? "disabled" : ""}>▼</button>
+        <button class="btn sm ${isLive ? "ghost" : "red"}" data-act="cur" data-cid="${c.id}">${isLive ? "해제" : "무대"}</button>
+      </div></div>`;
+  }).join("")}
+  <h2>심사위원별 진행 현황</h2>
+  <div class="scroll"><table><tr><th class="l">심사위원</th>${cls.map(c => `<th>${esc(c.name.replace(/^\d+학년\s*/, ""))}</th>`).join("")}<th>완료</th></tr>
+  ${js.map(j => {
+    let n = 0, need = 0;
+    const cells = cls.map(c => {
+      if (j.homeroom === c.id) return `<td class="muted">–</td>`;
+      need++; const s = scoreOf(c.id, j.id); if (s) n++;
+      return `<td>${s ? `<span style="color:var(--ok)">✓</span>` : ""}</td>`;
+    }).join("");
+    return `<tr><td class="l">${esc(j.name)}</td>${cells}<td>${n}/${need}</td></tr>`;
+  }).join("")}</table></div>`;
+}
+
+function adminResult() {
+  const { ranked, unranked } = compute(), js = judges();
+  const ties = ranked.some(r => r.tie);
+  const rowHtml = r => {
+    const open = ui.openRow === r.c.id;
+    const detail = open ? `<tr><td colspan="7" class="l" style="background:#fafafa">
+      ${r.list.length ? r.list.sort((a, b) => b.total - a.total).map(x => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="row"><b class="grow ${r.excl.has(x.jid) ? "x" : ""}">${esc(x.name)}</b>${r.excl.has(x.jid) ? `<span class="chip no">${x.jid === r.maxJ ? "최고" : "최저"} 제외</span>` : ""}<b class="${r.excl.has(x.jid) ? "x" : ""}" style="min-width:40px;text-align:right">${x.total}</b></div>
+        <div class="muted">${CRIT.map(k => `${k.name} ${x.s[k.id] ?? "-"}`).join(" · ")}</div></div>`).join("") : "점수 없음"}
+      ${r.n < 3 && r.n > 0 ? `<div class="muted">심사위원이 3명 미만이라 최고·최저점을 빼지 않았습니다.</div>` : ""}
+      </td></tr>` : "";
+    return `<tr data-act="row" data-cid="${r.c.id}" style="cursor:pointer">
+      <td><b>${r.rank ?? "-"}</b>${r.tie ? `<br><span class="chip warn">동점</span>` : ""}</td>
+      <td class="l"><b>${esc(r.c.name)}</b></td>
+      <td>${r.n}/${r.expected}</td>
+      <td>${r.avg === null ? "-" : r.avg.toFixed(2)}</td>
+      <td class="muted">${r.avg === null ? "-" : r.tb.toFixed(2)}</td>
+      <td class="award ${r.ai !== undefined ? "a" + r.ai : ""}">${esc(r.award || "")}</td>
+      <td>${open ? "▲" : "▼"}</td></tr>${detail}`;
+  };
+  const tbName = CRIT.find(k => k.id === CFG.tieBreak)?.name || "";
+  const missing = ranked.concat(unranked).filter(r => r.n < r.expected);
+  return `
+  <p class="muted">심사위원별 총점에서 최고점 1개와 최저점 1개를 빼고 평균을 냅니다. 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
+  ${missing.length ? `<div class="banner">아직 채점이 덜 된 학급: ${missing.map(r => `${esc(r.c.name)}(${r.n}/${r.expected})`).join(", ")}</div>` : ""}
+  ${ties ? `<div class="banner">완전 동점인 학급이 있습니다. 시상 경계라면 심사위원 협의로 정해 주세요.</div>` : ""}
+  <div class="scroll"><table>
+    <tr><th>순위</th><th class="l">학급</th><th>심사</th><th>평균<br>(최고·최저 제외)</th><th>${esc(tbName)}<br>평균</th><th>시상</th><th></th></tr>
+    ${ranked.map(rowHtml).join("")}${unranked.map(rowHtml).join("")}
+  </table></div>`;
+}
+
+function adminPresent() {
+  const step = live().reveal || 0, n = CFG.awards.length;
+  const order = [...CFG.awards].map((a, i) => ({ ...a, i })).reverse(); // 동상 → 대상
+  const label = step === 0 ? "공개 전 (지금 무대 표시)" : `${order.slice(0, step).map(a => a.name).join(" → ")} 공개됨`;
+  return `<div class="card">
+    <h3>수상 발표 진행</h3>
+    <p class="muted">강당 컴퓨터에서 <b>발표 화면</b>을 열어 두고 여기서 한 단계씩 공개하세요. 공개 순서: ${order.map(a => a.name).join(" → ")}</p>
+    <p><b>현재:</b> ${esc(label)}</p>
+    <div class="row">
+      <button class="btn ghost" data-act="rev" data-d="-1" ${step <= 0 ? "disabled" : ""}>이전</button>
+      <button class="btn red grow" data-act="rev" data-d="1" ${step >= n ? "disabled" : ""}>${step >= n ? "모두 공개됨" : order[step].name + " 공개"}</button>
+    </div>
+    <div style="height:10px"></div>
+    <button class="btn ghost sm" data-act="rev0">처음으로 (모두 숨기기)</button>
+    ${!live().locked ? `<div class="banner" style="margin-top:12px">아직 채점이 마감되지 않았습니다. 발표 전에 '진행' 탭에서 마감해 주세요.</div>` : ""}
+  </div>
+  <a href="#present" target="_blank"><button class="btn block">발표 화면 새 창으로 열기</button></a>`;
+}
+
+function adminClasses() {
+  return classes().map((c, i) => `<div class="card">
+    <div class="row"><div class="cls" style="border:0;padding:0;margin:0"><div class="no">${i + 1}</div></div><b class="grow">${esc(c.name)}</b></div>
+    <label class="f">학급 이름</label><input class="inp" data-f="name" data-cid="${c.id}" value="${esc(c.name)}">
+    <label class="f">곡명 / 콘셉트 (한 줄)</label><input class="inp" data-f="title" data-cid="${c.id}" value="${esc(c.title || "")}" placeholder="예) 'Dynamite' + 'Hype Boy' 메들리">
+    <label class="f">학급 소개 (심사위원에게 보이는 설명)</label><textarea class="inp" rows="3" data-f="desc" data-cid="${c.id}" placeholder="예) 반 전원 28명이 참여, 1년 동안의 추억을 담은 안무">${esc(c.desc || "")}</textarea>
+    <div style="height:10px"></div><button class="btn sm" data-act="savec" data-cid="${c.id}">저장</button>
+  </div>`).join("");
+}
+
+function adminJudges() {
+  const cls = classes();
+  return `<p class="muted">담임 학급을 지정하면 그 반은 해당 선생님 심사에서 자동으로 빠집니다. PIN은 심사위원에게 따로 알려 주세요.</p>
+  ${judges().map(j => `<div class="card">
+    <div class="row"><input class="inp grow" data-jf="name" data-jid="${j.id}" value="${esc(j.name)}" placeholder="이름">
+      <input class="inp" style="width:96px;text-align:center" data-jf="pin" data-jid="${j.id}" value="${esc(j.pin)}" inputmode="numeric" placeholder="PIN"></div>
+    <div class="row" style="margin-top:8px">
+      <select class="inp grow" data-jf="homeroom" data-jid="${j.id}"><option value="">담임 학급 없음 (전체 심사)</option>
+        ${cls.map(c => `<option value="${c.id}" ${j.homeroom === c.id ? "selected" : ""}>${esc(c.name)} 담임</option>`).join("")}</select>
+      <button class="btn sm" data-act="savej" data-jid="${j.id}">저장</button>
+      <button class="btn sm ghost" data-act="delj" data-jid="${j.id}">삭제</button>
+    </div></div>`).join("")}
+  <button class="btn ghost block" data-act="addj">+ 심사위원 추가</button>
+  <h2>위험 구역</h2>
+  <div class="card"><p class="muted">리허설 때 넣은 점수를 모두 지울 때 사용하세요. 학급·심사위원 정보는 남습니다.</p>
+    <button class="btn ghost" data-act="wipe">점수 전체 삭제</button></div>`;
+}
+
+const pin4 = () => String(Math.floor(1000 + Math.random() * 9000));
+async function initDefaults() {
+  const classesObj = {}, judgesObj = {};
+  for (let i = 1; i <= CFG.classCount; i++) classesObj["c" + i] = { name: `${CFG.grade}학년 ${i}반`, title: "", desc: "", order: i };
+  judgesObj.j00 = { name: `${CFG.grade}학년 부장`, pin: pin4(), homeroom: "", order: 0 };
+  for (let i = 1; i <= CFG.classCount; i++) judgesObj["j" + String(i).padStart(2, "0")] = { name: `${i}반 담임`, pin: pin4(), homeroom: "c" + i, order: i };
+  judgesObj.j90 = { name: "초청 선생님", pin: pin4(), homeroom: "", order: 90 };
+  await store.update("", { classes: classesObj, judges: judgesObj, live: { current: "", locked: false, reveal: 0 } });
+  toast("기본값을 만들었습니다");
+}
+
+/* ---------------- 발표 화면 ---------------- */
+function viewPresent() {
+  document.body.classList.add("present");
+  const L = live(), step = L.reveal || 0;
+  const fsBtn = `<button class="fs" data-act="fs">전체화면</button>`;
+  if (!step) {
+    const c = L.current && S.classes && S.classes[L.current];
+    const idx = c ? classes().findIndex(x => x.id === L.current) + 1 : 0;
+    return `<div class="pres"><div class="ttl">${esc(CFG.title)}</div><div class="st">${esc(CFG.subtitle)}</div>
+      ${c ? `<div class="now">${idx}번째 무대</div><div class="nowc">${esc(c.name)}</div>${c.title ? `<div class="nows">${esc(c.title)}</div>` : ""}` : ""}
+    </div>${fsBtn}`;
+  }
+  const { ranked } = compute();
+  const tiers = CFG.awards.map((a, ai) => ({ ...a, ai, cs: ranked.filter(r => r.ai === ai) }));
+  const n = tiers.length;
+  const shown = tiers.filter(t => t.ai >= n - step); // 아래 등급부터 공개
+  return `<div class="pres"><div class="ttl">${esc(CFG.title)} 결과</div>
+    <div class="stage">${shown.map(t => `<div class="tier t${t.ai}"><div class="nm">${esc(t.name)}${t.prize ? ` <span style="opacity:.6;font-size:.6em">${esc(t.prize)}</span>` : ""}</div>
+      <div class="cs">${t.cs.map(r => `<div class="c">${esc(r.c.name)}${r.c.title ? `<small>${esc(r.c.title)}</small>` : ""}</div>`).join("") || `<div class="c">-</div>`}</div></div>`).join("")}</div>
+  </div>${fsBtn}`;
+}
+
+/* ---------------- 렌더 & 이벤트 ---------------- */
+function render() {
+  if (!loaded) { $app.innerHTML = `<div class="wrap"><p class="muted">불러오는 중…</p></div>`; return; }
+  // 입력 중인 칸이 있으면 덮어쓰지 않도록 관리자 편집 탭에서는 포커스 유지
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT") && route() === "admin" && ["classes", "judges"].includes(ui.tab)) return;
+  const r = route();
+  document.body.classList.toggle("present", r === "present");
+  const y = window.scrollY;
+  $app.innerHTML = r === "judge" ? viewJudge() : r === "admin" ? viewAdmin() : r === "present" ? viewPresent() : viewHome();
+  window.scrollTo(0, y);
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
+  const fe = document.activeElement; if (fe && fe !== b && /INPUT|TEXTAREA|SELECT/.test(fe.tagName) && b.dataset.act !== "jlogin" && b.dataset.act !== "alogin") fe.blur();
+  const a = b.dataset.act, cid = b.dataset.cid, jid = b.dataset.jid;
+  switch (a) {
+    case "jlogin": return judgeLogin();
+    case "jlogout": localStorage.removeItem("perf-jid"); ui.cid = null; return render();
+    case "open": ui.cid = cid; ui.draft = null; render(); return window.scrollTo(0, 0);
+    case "back": ui.cid = null; ui.draft = null; return render();
+    case "pick": ui.draft.s[b.dataset.k] = +b.dataset.v; return render();
+    case "submit": return submitScore();
+    case "alogin":
+      if (document.getElementById("ap").value.trim() === String(CFG.adminPin)) { sessionStorage.setItem("perf-admin", "1"); render(); }
+      else toast("PIN이 맞지 않습니다"); return;
+    case "init": return initDefaults();
+    case "tab": ui.tab = b.dataset.t; return render();
+    case "lock": return store.set("live/locked", !live().locked);
+    case "cur": return store.set("live/current", live().current === cid ? "" : cid);
+    case "mv": {
+      const cls = classes(), i = cls.findIndex(c => c.id === cid), j = i + +b.dataset.d;
+      if (j < 0 || j >= cls.length) return;
+      const upd = {}; cls.splice(j, 0, cls.splice(i, 1)[0]); cls.forEach((c, k) => upd[`${c.id}/order`] = k + 1);
+      return store.update("classes", upd);
+    }
+    case "row": ui.openRow = ui.openRow === cid ? null : cid; return render();
+    case "rev": return store.set("live/reveal", Math.max(0, Math.min(CFG.awards.length, (live().reveal || 0) + +b.dataset.d)));
+    case "rev0": return store.set("live/reveal", 0);
+    case "savec": {
+      const g = f => document.querySelector(`[data-f="${f}"][data-cid="${cid}"]`).value.trim();
+      await store.update(`classes/${cid}`, { name: g("name") || S.classes[cid].name, title: g("title"), desc: g("desc") });
+      document.activeElement && document.activeElement.blur(); toast("저장했습니다"); return render();
+    }
+    case "savej": {
+      const g = f => document.querySelector(`[data-jf="${f}"][data-jid="${jid}"]`).value.trim();
+      const name = g("name"), pin = g("pin");
+      if (!name) return toast("이름을 입력해 주세요");
+      if (!/^\d{4,6}$/.test(pin)) return toast("PIN은 숫자 4~6자리로 해 주세요");
+      await store.update(`judges/${jid}`, { name, pin, homeroom: g("homeroom") });
+      // 담임 학급으로 바뀐 반에 이미 넣은 점수가 있으면 제거
+      const hr = g("homeroom"); if (hr && scoreOf(hr, jid)) await store.set(`scores/${hr}/${jid}`, null);
+      document.activeElement && document.activeElement.blur(); toast("저장했습니다"); return render();
+    }
+    case "addj": {
+      const id = "j" + Date.now().toString(36);
+      return store.set(`judges/${id}`, { name: "새 심사위원", pin: pin4(), homeroom: "", order: 50 });
+    }
+    case "delj":
+      if (!confirm(`${S.judges[jid].name} 심사위원을 삭제할까요? 이 분이 넣은 점수도 함께 지워집니다.`)) return;
+      { const upd = { [`judges/${jid}`]: null }; classes().forEach(c => { if (scoreOf(c.id, jid)) upd[`scores/${c.id}/${jid}`] = null; }); return store.update("", upd); }
+    case "wipe":
+      if (!confirm("모든 점수를 삭제할까요? 되돌릴 수 없습니다.")) return;
+      await store.update("", { scores: null, "live/reveal": 0, "live/locked": false }); return toast("점수를 모두 지웠습니다");
+    case "fs": return document.documentElement.requestFullscreen?.();
+  }
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter") { if (document.getElementById("lp")) judgeLogin(); else if (document.getElementById("ap")) document.querySelector('[data-act="alogin"]').click(); } });
+
+store.subscribe(d => { S = d; loaded = true; render(); }, err => { $app.innerHTML = `<div class="wrap"><div class="banner">Firebase 연결 오류: ${esc(err.message)}<br>Realtime Database 규칙과 databaseURL을 확인해 주세요.</div></div>`; });
+render();
+</script>
+</body>
+</html>
