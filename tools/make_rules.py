@@ -26,6 +26,10 @@ def contest_rules(c):
             "admin": {".write": "auth != null && !data.exists()",
                       ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 64"},
             "keys": {"$jid": {".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 32"}},
+            # 구글폼 응답 시트(웹에 게시한 CSV) 주소와 구글폼 주소: 관리자만 읽고 씀
+            "sheet": {".validate": "newData.isString() && newData.val().length <= 600 && newData.val().beginsWith('https://docs.google.com/')"},
+            "form": {".validate": "newData.isString() && newData.val().length <= 300 && (newData.val().beginsWith('https://docs.google.com/forms/') || newData.val().beginsWith('https://forms.gle/'))"},
+            **no_other,
         },
         # 한 기기가 관리자와 심사위원을 동시에 할 수 있도록 역할별로 따로 저장
         "sessions": {"$uid": {
@@ -69,17 +73,6 @@ def contest_rules(c):
                     "total": {}, "ts": {}, "uid": {}, **no_other,
                 },
             },
-        },
-        "submissions": {
-            ".read": ADMIN, ".write": ADMIN,
-            "$cid": {"$uid": {
-                ".write": f"auth != null && auth.uid === $uid && root.child('{c}/pub/classes').child($cid).exists()",
-                ".validate": ("newData.hasChildren(['title', 'desc', 'by', 'ts']) && "
-                              + strlen('title', 60) + " && " + strlen('desc', 300) + " && " + strlen('by', 20)
-                              + " && (!newData.child('members').exists() || (" + strlen('members', 3) + "))"
-                              + " && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000"),
-                "title": {}, "desc": {}, "by": {}, "members": {}, "ts": {}, **no_other,
-            }},
         },
     }
 

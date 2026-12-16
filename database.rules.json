@@ -22,6 +22,15 @@
           "$jid": {
             ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 32"
           }
+        },
+        "sheet": {
+          ".validate": "newData.isString() && newData.val().length <= 600 && newData.val().beginsWith('https://docs.google.com/')"
+        },
+        "form": {
+          ".validate": "newData.isString() && newData.val().length <= 300 && (newData.val().beginsWith('https://docs.google.com/forms/') || newData.val().beginsWith('https://forms.gle/'))"
+        },
+        "$other": {
+          ".validate": false
         }
       },
       "sessions": {
@@ -84,24 +93,6 @@
             }
           }
         }
-      },
-      "submissions": {
-        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
-        ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
-        "$cid": {
-          "$uid": {
-            ".write": "auth != null && auth.uid === $uid && root.child('perf/pub/classes').child($cid).exists()",
-            ".validate": "newData.hasChildren(['title', 'desc', 'by', 'ts']) && newData.child('title').isString() && newData.child('title').val().length <= 60 && newData.child('desc').isString() && newData.child('desc').val().length <= 300 && newData.child('by').isString() && newData.child('by').val().length <= 20 && (!newData.child('members').exists() || (newData.child('members').isString() && newData.child('members').val().length <= 3)) && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000",
-            "title": {},
-            "desc": {},
-            "by": {},
-            "members": {},
-            "ts": {},
-            "$other": {
-              ".validate": false
-            }
-          }
-        }
       }
     },
     "video": {
@@ -124,6 +115,15 @@
           "$jid": {
             ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 32"
           }
+        },
+        "sheet": {
+          ".validate": "newData.isString() && newData.val().length <= 600 && newData.val().beginsWith('https://docs.google.com/')"
+        },
+        "form": {
+          ".validate": "newData.isString() && newData.val().length <= 300 && (newData.val().beginsWith('https://docs.google.com/forms/') || newData.val().beginsWith('https://forms.gle/'))"
+        },
+        "$other": {
+          ".validate": false
         }
       },
       "sessions": {
@@ -181,24 +181,6 @@
             "total": {},
             "ts": {},
             "uid": {},
-            "$other": {
-              ".validate": false
-            }
-          }
-        }
-      },
-      "submissions": {
-        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
-        ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
-        "$cid": {
-          "$uid": {
-            ".write": "auth != null && auth.uid === $uid && root.child('video/pub/classes').child($cid).exists()",
-            ".validate": "newData.hasChildren(['title', 'desc', 'by', 'ts']) && newData.child('title').isString() && newData.child('title').val().length <= 60 && newData.child('desc').isString() && newData.child('desc').val().length <= 300 && newData.child('by').isString() && newData.child('by').val().length <= 20 && (!newData.child('members').exists() || (newData.child('members').isString() && newData.child('members').val().length <= 3)) && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000",
-            "title": {},
-            "desc": {},
-            "by": {},
-            "members": {},
-            "ts": {},
             "$other": {
               ".validate": false
             }
