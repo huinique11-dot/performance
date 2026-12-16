@@ -168,12 +168,13 @@
           ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val() && root.child('video/binds').child($jid).val() === auth.uid)",
           "$cid": {
             ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val() && root.child('video/binds').child($jid).val() === auth.uid) && root.child('video/pub/live/locked').val() !== true && root.child('video/pub/classes').child($cid).exists() && root.child('video/pub/judges').child($jid).child('homeroom').val() !== $cid",
-            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val()",
+            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val() + newData.child('s/c4').val()",
             "s": {
-              ".validate": "newData.child('c1').isNumber() && newData.child('c1').val() >= 0 && newData.child('c1').val() <= 40 && newData.child('c2').isNumber() && newData.child('c2').val() >= 0 && newData.child('c2').val() <= 30 && newData.child('c3').isNumber() && newData.child('c3').val() >= 0 && newData.child('c3').val() <= 30",
+              ".validate": "newData.child('c1').isNumber() && newData.child('c1').val() >= 0 && newData.child('c1').val() <= 30 && newData.child('c2').isNumber() && newData.child('c2').val() >= 0 && newData.child('c2').val() <= 30 && newData.child('c3').isNumber() && newData.child('c3').val() >= 0 && newData.child('c3').val() <= 20 && newData.child('c4').isNumber() && newData.child('c4').val() >= 0 && newData.child('c4').val() <= 20",
               "c1": {},
               "c2": {},
               "c3": {},
+              "c4": {},
               "$other": {
                 ".validate": false
               }

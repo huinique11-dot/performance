@@ -3,10 +3,16 @@
 import json, os
 
 CONTESTS = ["perf", "video"]
-MAX = {"c1": 40, "c2": 30, "c3": 30}  # config.js 의 criteria max 와 같아야 함
+# config.js 의 대회별 criteria max 와 같아야 함
+MAXES = {
+    "perf": {"c1": 40, "c2": 30, "c3": 30},
+    "video": {"c1": 30, "c2": 30, "c3": 20, "c4": 20},
+}
 
 
 def contest_rules(c):
+    MAX = MAXES[c]
+    total_expr = " + ".join(f"newData.child('s/{k}').val()" for k in MAX)
     SA = f"root.child('{c}/sessions').child(auth.uid).child('admin')"
     SES = f"root.child('{c}/sessions').child(auth.uid).child('judge')"
     ADMIN = f"(auth != null && {SA}.child('key').val() === root.child('{c}/secret/admin').val())"
@@ -67,7 +73,7 @@ def contest_rules(c):
                                f" && root.child('{c}/pub/judges').child($jid).child('homeroom').val() !== $cid"),
                     ".validate": ("newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid"
                                   " && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000"
-                                  " && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val()"),
+                                  f" && newData.child('total').val() === {total_expr}"),
                     "s": {".validate": " && ".join(num(k, v) for k, v in MAX.items()),
                           **{k: {} for k in MAX}, **no_other},
                     "total": {}, "ts": {}, "uid": {}, **no_other,
