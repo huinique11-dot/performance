@@ -19,6 +19,12 @@ def contest_rules(c):
     JUDGE = (f"(auth != null && {SES}.child('jid').val() === $jid"
              f" && {SES}.child('key').val() === root.child('{c}/secret/keys').child($jid).val()"
              f" && root.child('{c}/binds').child($jid).val() === auth.uid)")
+    # 합계 보기 권한(부장): 유효한 심사위원 세션이고 pub/judges/<jid>/head 가 true
+    HJ = f"{SES}.child('jid').val()"
+    HEAD = (f"(auth != null && {SES}.child('jid').isString()"
+            f" && {SES}.child('key').val() === root.child('{c}/secret/keys').child({HJ}).val()"
+            f" && root.child('{c}/binds').child({HJ}).val() === auth.uid"
+            f" && root.child('{c}/pub/judges').child({HJ}).child('head').val() === true)")
     strlen = lambda p, n: f"newData.child('{p}').isString() && newData.child('{p}').val().length <= {n}"
     num = lambda p, hi: f"newData.child('{p}').isNumber() && newData.child('{p}').val() >= 0 && newData.child('{p}').val() <= {hi}"
     no_other = {"$other": {".validate": False}}
@@ -64,7 +70,7 @@ def contest_rules(c):
             },
         },
         "scores": {
-            ".read": ADMIN, ".write": ADMIN,
+            ".read": f"{ADMIN} || {HEAD}", ".write": ADMIN,
             "$jid": {
                 ".read": JUDGE,
                 "$cid": {

@@ -69,7 +69,7 @@
         }
       },
       "scores": {
-        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val()) || (auth != null && root.child('perf/sessions').child(auth.uid).child('judge').child('jid').isString() && root.child('perf/sessions').child(auth.uid).child('judge').child('key').val() === root.child('perf/secret/keys').child(root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val()).val() && root.child('perf/binds').child(root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val()).val() === auth.uid && root.child('perf/pub/judges').child(root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val()).child('head').val() === true)",
         ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
         "$jid": {
           ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('perf/sessions').child(auth.uid).child('judge').child('key').val() === root.child('perf/secret/keys').child($jid).val() && root.child('perf/binds').child($jid).val() === auth.uid)",
@@ -162,7 +162,7 @@
         }
       },
       "scores": {
-        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val()) || (auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').isString() && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child(root.child('video/sessions').child(auth.uid).child('judge').child('jid').val()).val() && root.child('video/binds').child(root.child('video/sessions').child(auth.uid).child('judge').child('jid').val()).val() === auth.uid && root.child('video/pub/judges').child(root.child('video/sessions').child(auth.uid).child('judge').child('jid').val()).child('head').val() === true)",
         ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
         "$jid": {
           ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val() && root.child('video/binds').child($jid).val() === auth.uid)",

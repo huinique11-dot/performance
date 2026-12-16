@@ -86,6 +86,7 @@ const jdg = jid => (pub().judges || {})[jid];
 const clsName = cid => cls(cid)?.name || cid;
 const scoreOf = (cid, jid) => S.scores?.[jid]?.[cid] || null;   // 관리자 화면용
 const myScore = cid => S.my?.[cid] || null;                        // 심사위원 화면용
+const isHead = () => !!(isJudge && myJid && jdg(myJid)?.head);       // 합계 보기 권한(부장)
 
 /* ---------------- PIN(카드 코드) ---------------- */
 const ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 헷갈리는 0·O·1·I 제외, 32자
@@ -102,7 +103,7 @@ try {
   fatal = "Firebase 익명 로그인에 실패했습니다. Firebase 콘솔 → Authentication → 로그인 방법에서 '익명'을 사용 설정해 주세요. (" + (e.code || e.message) + ")";
 }
 if (uid) {
-  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
+  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
   if (localStorage.getItem(LS("admin"))) startAdmin();
   if (localStorage.getItem(LS("judge"))) startJudge(localStorage.getItem(LS("judge")));
   if (H0.view === "judge" && H0.args.length >= 2) qrLogin(H0.args[0], H0.args[1]);
@@ -118,13 +119,19 @@ setInterval(() => {
 /* ---------------- 역할 시작/종료 ---------------- */
 function judgeLost() {
   ui.msg = "심사위원 로그인이 해제되었습니다. 새 QR 카드를 받았거나 휴대폰 연결이 해제되었다면 카드를 다시 찍어 주세요.";
-  unlisten("myscores"); isJudge = false; myJid = null; checkingJ = false; S.my = {}; ui.myKey = null; localStorage.removeItem(LS("judge"));
+  unlisten("myscores", "headscores"); ui.headView = false; isJudge = false; myJid = null; checkingJ = false; S.my = {}; ui.myKey = null; localStorage.removeItem(LS("judge"));
 }
 function startJudge(jid, quiet) {
   if (!quiet) checkingJ = true;
   F.get(R(`sessions/${uid}/judge/key`)).then(s => { ui.myKey = s.val(); judgeCheckByAdminData(); }).catch(() => {});
   listen("myscores", `scores/${jid}`, v => { S.my = v || {}; isJudge = true; myJid = jid; checkingJ = false; judgeCheckByAdminData(); },
     judgeLost); // 규칙이 거부: PIN이 바뀌었거나 다른 휴대폰에 연결됨
+  startHead(jid);
+}
+// 부장(합계 보기 권한)은 전체 점수를 읽을 수 있다. 권한이 없으면 서버가 거부하고 조용히 끝난다
+function startHead(jid) {
+  if (!jdg(jid)?.head) { if (unsubs.headscores) { unlisten("headscores"); if (!isAdmin) S.scores = {}; } ui.headView = false; return; }
+  listen("headscores", "scores", v => { S.scores = v || {}; }, () => { if (!isAdmin) S.scores = {}; ui.headView = false; });
 }
 // 관리자를 겸한 기기는 관리자 권한으로 점수를 계속 읽을 수 있으므로, PIN·연결 상태를 직접 비교한다
 function judgeCheckByAdminData() {
@@ -142,6 +149,7 @@ function stopAdmin() {
   unlisten("secret", "scores", "binds");
   isAdmin = false; checkingA = false; ui.keysLoaded = ui.bindsLoaded = false; S.keys = {}; S.scores = {}; S.binds = {}; S.sheetUrl = S.formUrl = "";
   localStorage.removeItem(LS("admin"));
+  if (isJudge && myJid) startHead(myJid);
 }
 
 async function judgeLogin(jid, key) {
@@ -284,12 +292,13 @@ function viewJudgeList(jid) {
   const j = jdg(jid), L = live(), cl = classes();
   const done = cl.filter(c => c.id !== j.homeroom && myScore(c.id)).length;
   const need = cl.filter(c => c.id !== j.homeroom).length;
-  return topbar(`${j.name} 선생님 · ${done}/${need} 채점 완료`) + `<div class="wrap">${banners()}
-    ${L.locked ? `<div class="banner">채점이 마감되었습니다. 점수를 볼 수만 있습니다.</div>` : ""}
+  const head = isHead();
+  return topbar(`${j.name} 선생님 · ${done}/${need} 채점 완료`, head ? `<button class="btn sm ghost" data-act="headview">합계 보기</button>` : "") + `<div class="wrap">${banners()}
+    ${L.locked ? `<div class="banner">채점이 마감되었습니다. 점수를 볼 수만 있습니다.</div>` : `<div class="muted">제출한 점수도 마감 전까지는 학급을 다시 눌러 언제든 바꿀 수 있습니다.</div>`}
     ${j.homeroom ? `<div class="muted">담임 학급(${esc(clsName(j.homeroom))})은 심사에서 제외됩니다.</div>` : ""}
     ${cl.map((c, i) => {
       const mine = c.id === j.homeroom, sc = myScore(c.id), isLive = L.current === c.id;
-      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${esc(sc.total)}점</span>` : `<span class="chip">미채점</span>`;
+      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${head ? esc(sc.total) + "점 · " : ""}완료 · 수정 가능</span>` : `<span class="chip">미채점</span>`;
       return `<button class="cls ${isLive ? "live" : ""} ${mine ? "off" : ""}" data-act="open" data-cid="${esc(c.id)}" ${mine ? "disabled" : ""}>
         <div class="no">${i + 1}</div>
         <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div><div class="d">${esc(c.title || "")}</div></div>
@@ -314,7 +323,7 @@ function viewJudgeScore(jid, cid) {
       ${c.members ? `<div class="muted" style="margin-top:4px">참여 ${esc(c.members)}명</div>` : ""}
       ${c.desc ? `<p>${esc(c.desc)}</p>` : ""}
     </div>
-    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : ""}
+    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : saved ? `<div class="banner">이미 제출한 점수입니다. 바꾸려면 버튼을 다시 고른 뒤 <b>수정 제출</b>을 누르세요.</div>` : ""}
     ${CRIT.map(k => {
       const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v);
       return `<div class="crit"><div class="hd"><b>${esc(k.name)}</b><span class="muted">${k.max}점</span><span class="val">${d[k.id] ?? "–"}</span></div>
@@ -323,7 +332,8 @@ function viewJudgeScore(jid, cid) {
     }).join("")}
   </div>
   <div class="sticky"><div class="in">
-    <div><div class="muted">합계 / ${MAXSUM}</div><div class="total">${complete ? total : "–"}</div></div>
+    ${isHead() ? `<div><div class="muted">합계 / ${MAXSUM}</div><div class="total">${complete ? total : "–"}</div></div>`
+      : `<div><div class="muted">선택</div><div class="total">${CRIT.filter(k => d[k.id] !== undefined).length}/${CRIT.length}</div></div>`}
     <div class="grow"></div>
     ${saved ? `<span class="chip ok">제출됨</span>` : ""}
     <button class="btn red" data-act="submit" ${!complete || locked ? "disabled" : ""}>${saved ? "수정 제출" : "제출"}</button>
@@ -340,7 +350,7 @@ async function submitScore() {
     toast(live().locked ? "채점이 마감되어 제출하지 못했습니다." : "제출하지 못했습니다. 로그인 상태를 확인합니다.", 3000);
     ui.draft = null; ui.cid = null; startJudge(jid, true); return render(true);
   }
-  toast(`${clsName(cid)} ${total}점 제출 완료`);
+  toast(isHead() ? `${clsName(cid)} ${total}점 제출 완료` : `${clsName(cid)} 제출 완료`);
   ui.cid = null; ui.draft = null; render(true);
 }
 function viewJudge() {
@@ -351,6 +361,8 @@ function viewJudge() {
   if (ui.lastCurrent !== undefined && cur !== ui.lastCurrent && cur && !unsaved && jdg(jid).homeroom !== cur && cls(cur)) { ui.cid = cur; ui.draft = null; }
   ui.lastCurrent = cur;
   if (ui.cid && cls(ui.cid)) return viewJudgeScore(jid, ui.cid);
+  if (ui.headView && isHead()) return topbar(`합계 보기 · ${jdg(jid).name}`, `<button class="btn sm ghost" data-act="headview">목록</button>`)
+    + `<div class="wrap">${banners()}<p class="muted">부장 선생님 휴대폰에서만 보이는 화면입니다. 다른 심사위원에게는 합계가 보이지 않습니다.</p>${adminResult(true)}</div>`;
   return viewJudgeList(jid);
 }
 
@@ -414,7 +426,7 @@ function adminLive() {
   }).join("")}</table></div>`;
 }
 
-function adminResult() {
+function adminResult(readOnly) {
   const { ranked, unranked } = compute();
   const ties = ranked.some(r => r.tie);
   const rowHtml = r => {
@@ -443,9 +455,9 @@ function adminResult() {
     <tr><th>순위</th><th class="l">학급</th><th>심사</th><th>평균<br>(최고·최저 제외)</th><th>${esc(tbName)}<br>평균</th><th>시상</th><th></th></tr>
     ${ranked.map(rowHtml).join("")}${unranked.map(rowHtml).join("")}
   </table></div>
-  <div style="height:12px"></div>
+  ${readOnly ? "" : `<div style="height:12px"></div>
   <button class="btn ghost block" data-act="backup">결과 백업 파일 받기 (JSON)</button>
-  <p class="muted">마감 직후 한 번 받아 두면, 무슨 일이 생겨도 원래 점수를 확인할 수 있습니다.</p>`;
+  <p class="muted">마감 직후 한 번 받아 두면, 무슨 일이 생겨도 원래 점수를 확인할 수 있습니다.</p>`}`;
 }
 
 function adminPresent() {
@@ -519,6 +531,7 @@ function adminJudges() {
         ${cl.map(c => `<option value="${esc(c.id)}" ${j.homeroom === c.id ? "selected" : ""}>${esc(c.name)} 담임</option>`).join("")}</select>
       <button class="btn sm" data-act="savej" data-jid="${esc(j.id)}">저장</button>
     </div>
+    <label class="row" style="margin-top:8px;gap:8px"><input type="checkbox" data-act="headchk" data-jid="${esc(j.id)}" ${j.head ? "checked" : ""}> <span>합계 보기 권한 (부장) <span class="muted">· 이 선생님 휴대폰에서 전체 합계·순위를 볼 수 있음</span></span></label>
     <div class="row wrap2" style="margin-top:8px">
       <span class="muted">PIN <b class="mono">${esc(fmtKey(key)) || "없음"}</b></span>
       <span class="chip ${bound ? "ok" : "no"}">${bound ? "휴대폰 연결됨" : "휴대폰 미연결"}</span>
@@ -555,7 +568,7 @@ function adminJudges() {
 async function initDefaults() {
   const classesObj = {}, judgesObj = {}, keys = {};
   for (let i = 1; i <= G.classCount; i++) classesObj["c" + i] = { name: `${G.grade}학년 ${i}반`, title: "", desc: "", members: "", order: i };
-  judgesObj.j00 = { name: `${G.grade}학년 부장`, homeroom: "", order: 0 };
+  judgesObj.j00 = { name: `${G.grade}학년 부장`, homeroom: "", order: 0, head: true };
   for (let i = 1; i <= G.classCount; i++) judgesObj["j" + String(i).padStart(2, "0")] = { name: `${i}반 담임`, homeroom: "c" + i, order: i };
   judgesObj.j90 = { name: "초청 선생님", homeroom: "", order: 90 };
   Object.keys(judgesObj).forEach(id => keys[id] = genKey());
@@ -802,6 +815,12 @@ document.addEventListener("click", async e => {
     case "ackrow": {
       const rs = ui.sheet.rows.filter(x => x.cid === cid); if (!rs.length) return;
       return adm(() => W(`pub/classes/${cid}/appliedKey`, rs.at(-1).key));
+    }
+    case "headview": ui.headView = !ui.headView; return render(true);
+    case "headchk": {
+      const on = !jdg(jid)?.head;
+      if (on && !confirm(`${jdg(jid).name} 선생님 휴대폰에서 전체 합계와 순위를 볼 수 있게 할까요?`)) return render(true);
+      return adm(() => W(`pub/judges/${jid}/head`, on ? true : null), on ? "합계 보기 권한을 주었습니다" : "합계 보기 권한을 거두었습니다");
     }
     case "savej": {
       const g = f => (document.querySelector(`[data-jf="${f}"][data-jid="${jid}"]`)?.value || "").trim();
