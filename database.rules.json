@@ -1,0 +1,210 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "perf": {
+      "pub": {
+        ".read": true,
+        ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        "adminSet": {
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.isBoolean()"
+        }
+      },
+      "secret": {
+        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        "admin": {
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 64"
+        },
+        "keys": {
+          "$jid": {
+            ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 32"
+          }
+        }
+      },
+      "sessions": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid",
+          "admin": {
+            ".validate": "newData.child('ts').isNumber() && newData.child('key').isString() && newData.child('key').val() === root.child('perf/secret/admin').val()",
+            "key": {},
+            "ts": {},
+            "$other": {
+              ".validate": false
+            }
+          },
+          "judge": {
+            ".validate": "newData.child('ts').isNumber() && newData.child('key').isString() && newData.child('jid').isString() && newData.child('key').val() === root.child('perf/secret/keys').child(newData.child('jid').val()).val()",
+            "jid": {},
+            "key": {},
+            "ts": {},
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "binds": {
+        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        "$jid": {
+          ".read": "auth != null && data.val() === auth.uid",
+          ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid) && root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('perf/sessions').child(auth.uid).child('judge').child('key').val() === root.child('perf/secret/keys').child($jid).val()",
+          ".validate": "newData.isString()"
+        }
+      },
+      "scores": {
+        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        "$jid": {
+          ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('perf/sessions').child(auth.uid).child('judge').child('key').val() === root.child('perf/secret/keys').child($jid).val() && root.child('perf/binds').child($jid).val() === auth.uid)",
+          "$cid": {
+            ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('perf/sessions').child(auth.uid).child('judge').child('key').val() === root.child('perf/secret/keys').child($jid).val() && root.child('perf/binds').child($jid).val() === auth.uid) && root.child('perf/pub/live/locked').val() !== true && root.child('perf/pub/classes').child($cid).exists() && root.child('perf/pub/judges').child($jid).child('homeroom').val() !== $cid",
+            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val()",
+            "s": {
+              ".validate": "newData.child('c1').isNumber() && newData.child('c1').val() >= 0 && newData.child('c1').val() <= 40 && newData.child('c2').isNumber() && newData.child('c2').val() >= 0 && newData.child('c2').val() <= 30 && newData.child('c3').isNumber() && newData.child('c3').val() >= 0 && newData.child('c3').val() <= 30",
+              "c1": {},
+              "c2": {},
+              "c3": {},
+              "$other": {
+                ".validate": false
+              }
+            },
+            "total": {},
+            "ts": {},
+            "uid": {},
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "submissions": {
+        ".read": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        "$cid": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('perf/pub/classes').child($cid).exists()",
+            ".validate": "newData.hasChildren(['title', 'desc', 'by', 'ts']) && newData.child('title').isString() && newData.child('title').val().length <= 60 && newData.child('desc').isString() && newData.child('desc').val().length <= 300 && newData.child('by').isString() && newData.child('by').val().length <= 20 && (!newData.child('members').exists() || (newData.child('members').isString() && newData.child('members').val().length <= 3)) && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000",
+            "title": {},
+            "desc": {},
+            "by": {},
+            "members": {},
+            "ts": {},
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "video": {
+      "pub": {
+        ".read": true,
+        ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        "adminSet": {
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.isBoolean()"
+        }
+      },
+      "secret": {
+        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        "admin": {
+          ".write": "auth != null && !data.exists()",
+          ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 64"
+        },
+        "keys": {
+          "$jid": {
+            ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 32"
+          }
+        }
+      },
+      "sessions": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid",
+          "admin": {
+            ".validate": "newData.child('ts').isNumber() && newData.child('key').isString() && newData.child('key').val() === root.child('video/secret/admin').val()",
+            "key": {},
+            "ts": {},
+            "$other": {
+              ".validate": false
+            }
+          },
+          "judge": {
+            ".validate": "newData.child('ts').isNumber() && newData.child('key').isString() && newData.child('jid').isString() && newData.child('key').val() === root.child('video/secret/keys').child(newData.child('jid').val()).val()",
+            "jid": {},
+            "key": {},
+            "ts": {},
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "binds": {
+        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        "$jid": {
+          ".read": "auth != null && data.val() === auth.uid",
+          ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid) && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val()",
+          ".validate": "newData.isString()"
+        }
+      },
+      "scores": {
+        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        "$jid": {
+          ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val() && root.child('video/binds').child($jid).val() === auth.uid)",
+          "$cid": {
+            ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val() && root.child('video/binds').child($jid).val() === auth.uid) && root.child('video/pub/live/locked').val() !== true && root.child('video/pub/classes').child($cid).exists() && root.child('video/pub/judges').child($jid).child('homeroom').val() !== $cid",
+            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val()",
+            "s": {
+              ".validate": "newData.child('c1').isNumber() && newData.child('c1').val() >= 0 && newData.child('c1').val() <= 40 && newData.child('c2').isNumber() && newData.child('c2').val() >= 0 && newData.child('c2').val() <= 30 && newData.child('c3').isNumber() && newData.child('c3').val() >= 0 && newData.child('c3').val() <= 30",
+              "c1": {},
+              "c2": {},
+              "c3": {},
+              "$other": {
+                ".validate": false
+              }
+            },
+            "total": {},
+            "ts": {},
+            "uid": {},
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "submissions": {
+        ".read": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        "$cid": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('video/pub/classes').child($cid).exists()",
+            ".validate": "newData.hasChildren(['title', 'desc', 'by', 'ts']) && newData.child('title').isString() && newData.child('title').val().length <= 60 && newData.child('desc').isString() && newData.child('desc').val().length <= 300 && newData.child('by').isString() && newData.child('by').val().length <= 20 && (!newData.child('members').exists() || (newData.child('members').isString() && newData.child('members').val().length <= 3)) && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000",
+            "title": {},
+            "desc": {},
+            "by": {},
+            "members": {},
+            "ts": {},
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

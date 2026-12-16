@@ -1,0 +1,812 @@
+import * as F from "./vendor/firebase.js";
+
+/* =====================================================================
+   학급 퍼포먼스 대회 · 영상대회 심사 앱
+   - 주소: #            대회 선택
+           #perf        퍼포먼스 대회 첫 화면  (#video 는 영상대회)
+           #perf/judge  심사위원  (#perf/judge/<id>/<PIN> = QR 자동 로그인)
+           #perf/admin  관리자   #perf/submit 학생 제출
+           #perf/present 발표 화면   #perf/print QR 인쇄물(관리자)
+   - 보안은 Firebase 보안 규칙(database.rules.json)이 지킨다. 이 파일의
+     검사는 화면 안내용일 뿐이며, 규칙이 허락하지 않는 쓰기는 모두 거부된다.
+   ===================================================================== */
+
+const G = window.APP_CONFIG;
+const ROLES = ["judge", "admin", "submit", "present", "print"];
+const $app = document.getElementById("app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(msg, ms = 2200) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), ms); }
+
+/* ---------------- 주소 해석 ---------------- */
+function parseHash() {
+  let p = location.hash.slice(1).split("/").filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return ""; } });
+  if (ROLES.includes(p[0])) { p = ["perf", ...p]; history.replaceState(null, "", "#" + p.join("/")); } // 예전 주소 호환
+  return { contest: G.contests[p[0]] ? p[0] : null, view: p[1] || "", args: p.slice(2) };
+}
+const H0 = parseHash();
+const CONTEST = H0.contest;
+window.addEventListener("hashchange", () => {
+  const h = parseHash();
+  if (h.contest !== CONTEST) return location.reload(); // 대회를 바꾸면 깨끗하게 다시 시작
+  ui.cid = null; ui.draft = null; ui.msg = "";
+  if (h.view === "judge" && h.args.length >= 2) qrLogin(h.args[0], h.args[1]);
+  render(true);
+});
+
+/* ---------------- 대회 선택 화면 (Firebase 불필요) ---------------- */
+if (!CONTEST) {
+  document.title = G.schoolTitle + " 심사";
+  $app.innerHTML = `<header class="top" style="background:#1d1f24"><div class="in"><div class="grow"><h1>${esc(G.schoolTitle)} 심사</h1><div class="s">대회를 선택하세요</div></div></div></header>
+  <div class="wrap">${Object.entries(G.contests).map(([id, c]) => `
+    <a href="#${id}" class="pick" style="--c:${esc(c.color)};--cs:${esc(c.colorSoft)}">
+      <span class="pk">${esc(c.short)}</span><b>${esc(c.title)}</b><span class="muted">${esc(c.subtitle)}</span></a>`).join("")}
+  </div>`;
+  throw new Error("contest picker"); // 이 아래는 대회 화면용
+}
+
+const CFG = G.contests[CONTEST];
+const CRIT = CFG.criteria;
+const MAXSUM = CRIT.reduce((a, c) => a + c.max, 0);
+document.title = CFG.title + " 심사";
+document.documentElement.style.setProperty("--red", CFG.color);
+document.documentElement.style.setProperty("--red-d", CFG.colorDark);
+document.documentElement.style.setProperty("--soft", CFG.colorSoft);
+
+/* ---------------- Firebase ---------------- */
+const fbApp = F.initializeApp(G.firebase);
+const auth = F.getAuth(fbApp);
+const db = F.getDatabase(fbApp);
+if (G.emulator) { F.connectAuthEmulator(auth, G.emulator.auth, { disableWarnings: true }); F.connectDatabaseEmulator(db, G.emulator.host, G.emulator.db); }
+const R = p => F.ref(db, `${CONTEST}/${p}`);
+const W = (p, v) => F.set(R(p), v);
+const U = obj => F.update(F.ref(db, CONTEST), obj);
+const LS = k => `${CONTEST}-${k}`;
+
+let uid = null, fatal = "", online = true, loaded = false;
+// 규칙이 읽기를 허락해야만 true 가 된다. 한 기기가 둘 다일 수 있음(예: 부장 = 관리자 + 심사위원)
+let isAdmin = false, isJudge = false, checkingA = false, checkingJ = false;
+let myJid = null;
+let S = { pub: {}, scores: {}, my: {}, keys: {}, binds: {}, subs: {} }; // scores=관리자용 전체, my=심사위원 본인 것
+let ui = { cid: null, draft: null, tab: "live", openRow: null, lastCurrent: undefined, msg: "", subDone: null, busy: false };
+
+const unsubs = {};
+function listen(key, path, onData, onErr) {
+  unsubs[key]?.();
+  unsubs[key] = F.onValue(R(path), snap => { onData(snap.val()); render(); },
+    err => { delete unsubs[key]; onErr && onErr(err); render(); });
+}
+function unlisten(...keys) { keys.forEach(k => { unsubs[k]?.(); delete unsubs[k]; }); }
+
+const pub = () => S.pub || {};
+const classes = () => Object.entries(pub().classes || {}).map(([id, c]) => ({ id, ...c })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+const judges = () => Object.entries(pub().judges || {}).map(([id, j]) => ({ id, ...j })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.name).localeCompare(b.name, "ko"));
+const live = () => pub().live || {};
+const cls = cid => (pub().classes || {})[cid];
+const jdg = jid => (pub().judges || {})[jid];
+const clsName = cid => cls(cid)?.name || cid;
+const scoreOf = (cid, jid) => S.scores?.[jid]?.[cid] || null;   // 관리자 화면용
+const myScore = cid => S.my?.[cid] || null;                        // 심사위원 화면용
+
+/* ---------------- PIN(카드 코드) ---------------- */
+const ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 헷갈리는 0·O·1·I 제외, 32자
+const genKey = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => ALPH[b % 32]).join("");
+const normKey = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const fmtKey = k => k ? `${k.slice(0, 4)}-${k.slice(4)}` : "";
+
+/* ---------------- 시작 ---------------- */
+F.onValue(F.ref(db, ".info/connected"), s => { online = !!s.val(); render(); });
+try {
+  const cred = await F.signInAnonymously(auth);
+  uid = cred.user.uid;
+} catch (e) {
+  fatal = "Firebase 익명 로그인에 실패했습니다. Firebase 콘솔 → Authentication → 로그인 방법에서 '익명'을 사용 설정해 주세요. (" + (e.code || e.message) + ")";
+}
+if (uid) {
+  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
+  if (localStorage.getItem(LS("admin"))) startAdmin();
+  if (localStorage.getItem(LS("judge"))) startJudge(localStorage.getItem(LS("judge")));
+  if (H0.view === "judge" && H0.args.length >= 2) qrLogin(H0.args[0], H0.args[1]);
+}
+render();
+// 실시간 연결은 권한이 바뀌어도 바로 끊기지 않으므로 40초마다 다시 확인한다
+// (PIN 재발급·관리자 코드 변경·휴대폰 연결 해제가 다른 기기 화면에도 곧 반영되도록)
+setInterval(() => {
+  if (isJudge && myJid && !ui.draft) startJudge(myJid, true);
+  if (isAdmin && !document.activeElement?.matches?.("input,textarea,select")) startAdmin(true);
+}, G.recheckMs || 40000);
+
+/* ---------------- 역할 시작/종료 ---------------- */
+function judgeLost() {
+  ui.msg = "심사위원 로그인이 해제되었습니다. 새 QR 카드를 받았거나 휴대폰 연결이 해제되었다면 카드를 다시 찍어 주세요.";
+  unlisten("myscores"); isJudge = false; myJid = null; checkingJ = false; S.my = {}; ui.myKey = null; localStorage.removeItem(LS("judge"));
+}
+function startJudge(jid, quiet) {
+  if (!quiet) checkingJ = true;
+  F.get(R(`sessions/${uid}/judge/key`)).then(s => { ui.myKey = s.val(); judgeCheckByAdminData(); }).catch(() => {});
+  listen("myscores", `scores/${jid}`, v => { S.my = v || {}; isJudge = true; myJid = jid; checkingJ = false; judgeCheckByAdminData(); },
+    judgeLost); // 규칙이 거부: PIN이 바뀌었거나 다른 휴대폰에 연결됨
+}
+// 관리자를 겸한 기기는 관리자 권한으로 점수를 계속 읽을 수 있으므로, PIN·연결 상태를 직접 비교한다
+function judgeCheckByAdminData() {
+  if (!isAdmin || !isJudge || !myJid || !ui.keysLoaded || !ui.bindsLoaded || !ui.myKey) return;
+  if (S.keys[myJid] !== ui.myKey || S.binds[myJid] !== uid) judgeLost();
+}
+function startAdmin(quiet) {
+  if (!quiet) checkingA = true;
+  const fail = () => { if (isAdmin) toast("관리자 권한이 해제되었습니다. 다시 로그인해 주세요."); stopAdmin(); };
+  listen("secret", "secret", v => { S.keys = (v && v.keys) || {}; ui.keysLoaded = true; isAdmin = true; checkingA = false; judgeCheckByAdminData(); }, fail);
+  listen("scores", "scores", v => { S.scores = v || {}; }, fail);
+  listen("binds", "binds", v => { S.binds = v || {}; ui.bindsLoaded = true; judgeCheckByAdminData(); }, fail);
+  listen("subs", "submissions", v => { S.subs = v || {}; }, fail);
+}
+function stopAdmin() {
+  unlisten("secret", "scores", "binds", "subs");
+  isAdmin = false; checkingA = false; ui.keysLoaded = ui.bindsLoaded = false; S.keys = {}; S.scores = {}; S.binds = {}; S.subs = {};
+  localStorage.removeItem(LS("admin"));
+}
+
+async function judgeLogin(jid, key) {
+  key = normKey(key);
+  if (!jid || !jdg(jid)) { ui.msg = "이름을 선택해 주세요"; return render(true); }
+  if (key.length < 8) { ui.msg = "PIN 8자리를 입력해 주세요"; return render(true); }
+  ui.busy = true; render(true);
+  try {
+    await W(`sessions/${uid}/judge`, { jid, key, ts: Date.now() });
+  } catch {
+    await new Promise(r => setTimeout(r, 800));
+    ui.busy = false; ui.msg = "PIN이 맞지 않습니다. 카드를 다시 확인해 주세요."; return render(true);
+  }
+  try {
+    await W(`binds/${jid}`, uid);
+  } catch {
+    ui.busy = false; ui.msg = "이 카드는 이미 다른 휴대폰에 연결되어 있습니다. 관리자에게 '휴대폰 연결 해제'를 요청해 주세요."; return render(true);
+  }
+  ui.busy = false; ui.msg = "";
+  localStorage.setItem(LS("judge"), jid); startJudge(jid); render(true);
+}
+function qrLogin(jid, key) {
+  history.replaceState(null, "", `${location.pathname}${location.search}#${CONTEST}/judge`); // 주소창에서 PIN 지우기
+  if (!uid) return;
+  const go = () => judgeLogin(jid, key);
+  if (loaded) go(); else { const t = setInterval(() => { if (loaded) { clearInterval(t); go(); } }, 100); }
+}
+
+async function adminLogin(code) {
+  if (!code) return;
+  ui.busy = true; render(true);
+  try {
+    await W(`sessions/${uid}/admin`, { key: code, ts: Date.now() });
+  } catch {
+    await new Promise(r => setTimeout(r, 1200));
+    ui.busy = false; ui.msg = "관리자 코드가 맞지 않습니다."; return render(true);
+  }
+  ui.busy = false; ui.msg = "";
+  localStorage.setItem(LS("admin"), "1"); startAdmin(); render(true);
+}
+async function adminSetup(c1, c2) {
+  if (c1.length < 8) { ui.msg = "관리자 코드는 8자 이상으로 정해 주세요 (영문·숫자 섞어서)."; return render(true); }
+  if (c1 !== c2) { ui.msg = "두 칸의 코드가 다릅니다."; return render(true); }
+  try { await W("secret/admin", c1); } catch { ui.msg = "관리자 코드가 이미 정해져 있습니다. 그 코드로 로그인해 주세요."; return render(true); }
+  try { await W("pub/adminSet", true); } catch { }
+  await adminLogin(c1);
+  toast("관리자 코드를 정했습니다. 잊지 않도록 따로 적어 두세요.", 3500);
+}
+async function adminLogout() {
+  try { await W(`sessions/${uid}/admin`, null); } catch { }
+  stopAdmin(); render(true);
+}
+async function changeAdminCode(c1, c2) {
+  if (c1.length < 8) return toast("8자 이상으로 정해 주세요");
+  if (c1 !== c2) return toast("두 칸의 코드가 다릅니다");
+  try {
+    await W("secret/admin", c1);
+    await W(`sessions/${uid}/admin`, { key: c1, ts: Date.now() });
+    toast("관리자 코드를 바꿨습니다. 다른 기기의 관리자 로그인은 모두 해제됩니다.", 3500);
+  } catch { toast("바꾸지 못했습니다. 다시 로그인해 주세요."); }
+}
+
+/* 관리자 쓰기 공통: 실패하면 안내 */
+async function adm(fn, okMsg) {
+  try { await fn(); if (okMsg) toast(okMsg); }
+  catch (e) { toast("저장하지 못했습니다 (권한 없음). 다시 로그인해 주세요."); console.warn(e); }
+}
+
+/* ---------------- 집계 ---------------- */
+function compute() {
+  const js = pub().judges || {};
+  const rows = classes().map(c => {
+    const list = Object.entries(S.scores || {})
+      .filter(([jid, m]) => js[jid] && js[jid].homeroom !== c.id && m && m[c.id])
+      .map(([jid, m]) => ({ jid, name: js[jid].name, total: m[c.id].total, s: m[c.id].s || {} }));
+    const sorted = [...list].sort((a, b) => a.total - b.total);
+    const excl = new Set();
+    if (sorted.length >= 3) { excl.add(sorted[0].jid); excl.add(sorted.at(-1).jid); }
+    const used = list.filter(x => !excl.has(x.jid));
+    const avg = used.length ? used.reduce((a, x) => a + x.total, 0) / used.length : null;
+    const tb = used.length ? used.reduce((a, x) => a + (+x.s[CFG.tieBreak] || 0), 0) / used.length : 0;
+    const expected = judges().filter(j => j.homeroom !== c.id).length;
+    return { c, list, excl, avg, tb, n: list.length, expected, minJ: sorted[0]?.jid, maxJ: sorted.at(-1)?.jid };
+  });
+  const r2 = x => Math.round(x * 1000) / 1000;
+  const ranked = rows.filter(r => r.avg !== null).sort((a, b) => r2(b.avg) - r2(a.avg) || r2(b.tb) - r2(a.tb));
+  ranked.forEach((r, i) => {
+    r.rank = i + 1;
+    const p = ranked[i - 1];
+    if (p && r2(p.avg) === r2(r.avg) && r2(p.tb) === r2(r.tb)) { r.rank = p.rank; r.tie = p.tie = true; }
+  });
+  let idx = 0;
+  CFG.awards.forEach((a, ai) => { for (let k = 0; k < a.count && idx < ranked.length; k++, idx++) { ranked[idx].award = a.name; ranked[idx].ai = ai; } });
+  return { ranked, unranked: rows.filter(r => r.avg === null) };
+}
+function publishResults(step) {
+  const n = CFG.awards.length;
+  step = Math.max(0, Math.min(n, step));
+  const { ranked } = compute();
+  const tiers = CFG.awards.map((a, ai) => ({ name: a.name, prize: a.prize || "", ai,
+    classes: ranked.filter(r => r.ai === ai).map(r => ({ name: r.c.name, title: r.c.title || "" })) }))
+    .filter(t => t.ai >= n - step);
+  return adm(() => U({ "pub/live/reveal": step, "pub/results": step ? { tiers } : null }));
+}
+
+/* ---------------- 공통 화면 ---------------- */
+function topbar(sub, right = "") {
+  return `<header class="top"><div class="in"><div class="grow"><h1>${esc(CFG.title)}</h1><div class="s">${esc(sub)}</div></div>${right}</div></header>`;
+}
+function banners() {
+  return online ? "" : `<div class="banner">인터넷 연결이 끊겼습니다. 다시 연결되면 자동으로 반영됩니다.</div>`;
+}
+const msgBox = () => ui.msg ? `<div class="banner err">${esc(ui.msg)}</div>` : "";
+
+function viewHome() {
+  return topbar(CFG.subtitle, `<a href="#"><button class="btn sm ghost">대회 선택</button></a>`) + `<div class="wrap">${banners()}
+    <a href="#${CONTEST}/judge"><button class="home-btn"><b>심사위원</b><span class="muted">QR 카드를 찍거나 이름과 PIN으로 들어가 채점합니다</span></button></a>
+    <a href="#${CONTEST}/admin"><button class="home-btn"><b>관리자</b><span class="muted">${esc(CFG.actLabel)} 순서 · 진행 현황 · 학급/심사위원 설정 · 결과</span></button></a>
+    <a href="#${CONTEST}/submit"><button class="home-btn"><b>학급 정보 제출 (학생)</b><span class="muted">우리 반 ${CONTEST === "video" ? "영상" : "공연"} 제목·소개를 심사위원께 보냅니다</span></button></a>
+    <a href="#${CONTEST}/present"><button class="home-btn"><b>발표 화면</b><span class="muted">강당 스크린용 (${esc(CFG.nowLabel)} / 수상 발표)</span></button></a>
+  </div>`;
+}
+
+/* ---------------- 심사위원 ---------------- */
+function viewJudgeLogin() {
+  const js = judges();
+  if (checkingJ || ui.busy) return topbar("심사위원") + `<div class="wrap"><p class="muted">확인 중…</p></div>`;
+  if (!js.length) return topbar("심사위원 로그인") + `<div class="wrap">${banners()}<div class="card">아직 심사위원이 등록되지 않았습니다. 관리자에게 문의해 주세요.</div></div>`;
+  return topbar("심사위원 로그인") + `<div class="wrap" data-keep>${banners()}${msgBox()}
+    <div class="card">
+      <p class="muted">받으신 <b>QR 카드를 휴대폰 카메라로 찍으면</b> 바로 들어갑니다. 안 될 때만 아래에 입력하세요.</p>
+      <label class="f">이름</label>
+      <select id="lj" class="inp"><option value="">선택하세요</option>${js.map(j => `<option value="${esc(j.id)}">${esc(j.name)}${j.homeroom && !String(j.name).includes("담임") ? ` (${esc(clsName(j.homeroom))} 담임)` : ""}</option>`).join("")}</select>
+      <label class="f">PIN (카드의 8자리)</label>
+      <input id="lp" class="inp pin" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH">
+      <div style="height:14px"></div>
+      <button class="btn red block" data-act="jlogin">들어가기</button>
+    </div></div>`;
+}
+function viewJudgeList(jid) {
+  const j = jdg(jid), L = live(), cl = classes();
+  const done = cl.filter(c => c.id !== j.homeroom && myScore(c.id)).length;
+  const need = cl.filter(c => c.id !== j.homeroom).length;
+  return topbar(`${j.name} 선생님 · ${done}/${need} 채점 완료`) + `<div class="wrap">${banners()}
+    ${L.locked ? `<div class="banner">채점이 마감되었습니다. 점수를 볼 수만 있습니다.</div>` : ""}
+    ${j.homeroom ? `<div class="muted">담임 학급(${esc(clsName(j.homeroom))})은 심사에서 제외됩니다.</div>` : ""}
+    ${cl.map((c, i) => {
+      const mine = c.id === j.homeroom, sc = myScore(c.id), isLive = L.current === c.id;
+      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${esc(sc.total)}점</span>` : `<span class="chip">미채점</span>`;
+      return `<button class="cls ${isLive ? "live" : ""} ${mine ? "off" : ""}" data-act="open" data-cid="${esc(c.id)}" ${mine ? "disabled" : ""}>
+        <div class="no">${i + 1}</div>
+        <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div><div class="d">${esc(c.title || "")}</div></div>
+        ${st}</button>`;
+    }).join("")}
+    <p class="muted" style="margin-top:24px">이 휴대폰은 ${esc(j.name)} 선생님 전용으로 연결되어 있습니다.</p>
+  </div>`;
+}
+function viewJudgeScore(jid, cid) {
+  const c = { id: cid, ...cls(cid) }, L = live(), locked = !!L.locked;
+  const saved = myScore(cid);
+  if (!ui.draft || ui.draft.cid !== cid) ui.draft = { cid, s: { ...(saved ? saved.s : {}) } };
+  const d = ui.draft.s;
+  const complete = CRIT.every(k => d[k.id] !== undefined);
+  const total = CRIT.reduce((a, k) => a + (+d[k.id] || 0), 0);
+  const idx = classes().findIndex(x => x.id === cid) + 1;
+  return topbar(`${jdg(jid).name} 선생님 채점`, `<button class="btn sm ghost" data-act="back">목록</button>`) + `<div class="wrap">${banners()}
+    <div class="info">
+      <div class="muted">${idx}번째 순서 ${L.current === cid ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div>
+      <div class="big">${esc(c.name)}</div>
+      ${c.title ? `<div class="song">${esc(c.title)}</div>` : ""}
+      ${c.members ? `<div class="muted" style="margin-top:4px">참여 ${esc(c.members)}명</div>` : ""}
+      ${c.desc ? `<p>${esc(c.desc)}</p>` : ""}
+    </div>
+    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : ""}
+    ${CRIT.map(k => {
+      const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v);
+      return `<div class="crit"><div class="hd"><b>${esc(k.name)}</b><span class="muted">${k.max}점</span><span class="val">${d[k.id] ?? "–"}</span></div>
+        <div class="muted" style="margin-top:4px">${esc(k.desc)}</div>
+        <div class="grid">${btns.map(v => `<button class="sb ${d[k.id] === v ? "on" : ""}" data-act="pick" data-k="${k.id}" data-v="${v}" ${locked ? "disabled" : ""}>${v}</button>`).join("")}</div></div>`;
+    }).join("")}
+  </div>
+  <div class="sticky"><div class="in">
+    <div><div class="muted">합계 / ${MAXSUM}</div><div class="total">${complete ? total : "–"}</div></div>
+    <div class="grow"></div>
+    ${saved ? `<span class="chip ok">제출됨</span>` : ""}
+    <button class="btn red" data-act="submit" ${!complete || locked ? "disabled" : ""}>${saved ? "수정 제출" : "제출"}</button>
+  </div></div>`;
+}
+async function submitScore() {
+  const jid = myJid, cid = ui.draft.cid, s = ui.draft.s;
+  if (live().locked) return toast("채점이 마감되었습니다");
+  const clean = {}; CRIT.forEach(k => clean[k.id] = +s[k.id]);
+  const total = CRIT.reduce((a, k) => a + clean[k.id], 0);
+  try {
+    await W(`scores/${jid}/${cid}`, { s: clean, total, ts: Date.now(), uid });
+  } catch {
+    toast(live().locked ? "채점이 마감되어 제출하지 못했습니다." : "제출하지 못했습니다. 로그인 상태를 확인합니다.", 3000);
+    ui.draft = null; ui.cid = null; startJudge(jid, true); return render(true);
+  }
+  toast(`${clsName(cid)} ${total}점 제출 완료`);
+  ui.cid = null; ui.draft = null; render(true);
+}
+function viewJudge() {
+  if (!isJudge || !myJid || !jdg(myJid)) return viewJudgeLogin();
+  const jid = myJid, cur = live().current || null;
+  const sv = ui.draft && myScore(ui.draft.cid);
+  const unsaved = ui.draft && JSON.stringify(ui.draft.s) !== JSON.stringify((sv && sv.s) || {});
+  if (ui.lastCurrent !== undefined && cur !== ui.lastCurrent && cur && !unsaved && jdg(jid).homeroom !== cur && cls(cur)) { ui.cid = cur; ui.draft = null; }
+  ui.lastCurrent = cur;
+  if (ui.cid && cls(ui.cid)) return viewJudgeScore(jid, ui.cid);
+  return viewJudgeList(jid);
+}
+
+/* ---------------- 관리자 ---------------- */
+function viewAdmin() {
+  if (checkingA || ui.busy) return topbar("관리자") + `<div class="wrap"><p class="muted">확인 중…</p></div>`;
+  if (!isAdmin) {
+    if (!pub().adminSet) return topbar("관리자 · 처음 설정") + `<div class="wrap" data-keep>${banners()}${msgBox()}<div class="card">
+      <h3>관리자 코드 만들기</h3>
+      <p class="muted">${esc(CFG.title)} 관리자 화면에 들어갈 코드를 정합니다. <b>8자 이상, 영문과 숫자를 섞어</b> 주세요. 코드는 Firebase 안의 아무도 읽을 수 없는 곳에 저장되며, 이 화면은 처음 한 번만 나옵니다.</p>
+      <label class="f">관리자 코드</label><input id="ac1" class="inp" type="password" autocomplete="new-password">
+      <label class="f">한 번 더</label><input id="ac2" class="inp" type="password" autocomplete="new-password">
+      <div style="height:14px"></div><button class="btn red block" data-act="asetup">코드 정하기</button></div></div>`;
+    return topbar("관리자") + `<div class="wrap" data-keep>${banners()}${msgBox()}<div class="card">
+      <label class="f">관리자 코드</label><input id="ap" class="inp" type="password" autocomplete="current-password">
+      <div style="height:14px"></div><button class="btn block" data-act="alogin">들어가기</button></div></div>`;
+  }
+  if (!pub().classes) return topbar("관리자") + `<div class="wrap">${banners()}<div class="card">
+    <h3>처음 설정</h3><p class="muted">${G.grade}학년 ${G.classCount}개 학급과 심사위원(부장, 담임 ${G.classCount}명, 초청 1명) 기본값을 만듭니다. 이름·담임 학급·학급 설명은 만든 뒤 수정할 수 있습니다.</p>
+    <button class="btn red block" data-act="init">기본값 만들기</button></div></div>`;
+  const tabs = [["live", "진행"], ["result", "결과"], ["present", "발표"], ["classes", "학급 정보"], ["judges", "심사위원·보안"]];
+  return topbar("관리자", `<button class="btn sm ghost" data-act="alogout">로그아웃</button>`) + `<div class="wrap">${banners()}
+    <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${ui.tab === k ? "on" : ""}" data-act="tab" data-t="${k}">${n}</button>`).join("")}</div>
+    ${({ live: adminLive, result: adminResult, present: adminPresent, classes: adminClasses, judges: adminJudges })[ui.tab]()}
+  </div>`;
+}
+
+function adminLive() {
+  const L = live(), cl = classes(), js = judges();
+  return `
+  <div class="card">
+    <div class="row"><h3 class="grow">채점 상태</h3>${L.locked ? `<span class="chip warn">마감됨</span>` : `<span class="chip ok">채점 중</span>`}</div>
+    <p class="muted">마감하면 심사위원이 더 이상 점수를 바꿀 수 없습니다 (서버에서 막힘).</p>
+    <button class="btn ${L.locked ? "ghost" : "red"} block" data-act="lock">${L.locked ? "마감 해제" : "채점 마감"}</button>
+  </div>
+  <h2>${esc(CFG.actLabel)} 순서 · ${esc(CFG.nowLabel)}</h2>
+  <p class="muted">'${esc(CFG.actLabel)}'를 누르면 심사위원 휴대폰이 그 학급 채점 화면으로 이동합니다.</p>
+  ${cl.map((c, i) => {
+    const isLive = L.current === c.id;
+    const exp = js.filter(j => j.homeroom !== c.id).length;
+    const got = js.filter(j => j.homeroom !== c.id && scoreOf(c.id, j.id)).length;
+    return `<div class="cls ${isLive ? "live" : ""}" style="cursor:default">
+      <div class="no">${i + 1}</div>
+      <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div><div class="d">${c.title ? esc(c.title) + " · " : ""}채점 ${got}/${exp}</div></div>
+      <div class="row">
+        <button class="btn sm ghost" data-act="mv" data-cid="${esc(c.id)}" data-d="-1" ${i === 0 ? "disabled" : ""}>▲</button>
+        <button class="btn sm ghost" data-act="mv" data-cid="${esc(c.id)}" data-d="1" ${i === cl.length - 1 ? "disabled" : ""}>▼</button>
+        <button class="btn sm ${isLive ? "ghost" : "red"}" data-act="cur" data-cid="${esc(c.id)}">${isLive ? "해제" : esc(CFG.actLabel)}</button>
+      </div></div>`;
+  }).join("")}
+  <h2>심사위원별 진행 현황</h2>
+  <div class="scroll"><table><tr><th class="l">심사위원</th>${cl.map(c => `<th>${esc(String(c.name).replace(/^\d+학년\s*/, ""))}</th>`).join("")}<th>완료</th><th>휴대폰</th></tr>
+  ${js.map(j => {
+    let n = 0, need = 0;
+    const cells = cl.map(c => {
+      if (j.homeroom === c.id) return `<td class="muted">–</td>`;
+      need++; const s = scoreOf(c.id, j.id); if (s) n++;
+      return `<td>${s ? `<span style="color:var(--ok)">✓</span>` : ""}</td>`;
+    }).join("");
+    return `<tr><td class="l">${esc(j.name)}</td>${cells}<td>${n}/${need}</td><td>${S.binds[j.id] ? `<span style="color:var(--ok)">연결</span>` : `<span class="muted">미연결</span>`}</td></tr>`;
+  }).join("")}</table></div>`;
+}
+
+function adminResult() {
+  const { ranked, unranked } = compute();
+  const ties = ranked.some(r => r.tie);
+  const rowHtml = r => {
+    const open = ui.openRow === r.c.id;
+    const detail = open ? `<tr><td colspan="7" class="l" style="background:#fafafa">
+      ${r.list.length ? [...r.list].sort((a, b) => b.total - a.total).map(x => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="row"><b class="grow ${r.excl.has(x.jid) ? "x" : ""}">${esc(x.name)}</b>${r.excl.has(x.jid) ? `<span class="chip no">${x.jid === r.maxJ ? "최고" : "최저"} 제외</span>` : ""}<b class="${r.excl.has(x.jid) ? "x" : ""}" style="min-width:40px;text-align:right">${esc(x.total)}</b></div>
+        <div class="muted">${CRIT.map(k => `${esc(k.name)} ${esc(x.s[k.id] ?? "-")}`).join(" · ")}</div></div>`).join("") : "점수 없음"}
+      ${r.n < 3 && r.n > 0 ? `<div class="muted">심사위원이 3명 미만이라 최고·최저점을 빼지 않았습니다.</div>` : ""}
+      </td></tr>` : "";
+    return `<tr data-act="row" data-cid="${esc(r.c.id)}" style="cursor:pointer">
+      <td><b>${r.rank ?? "-"}</b>${r.tie ? `<br><span class="chip warn">동점</span>` : ""}</td>
+      <td class="l"><b>${esc(r.c.name)}</b></td>
+      <td>${r.n}/${r.expected}</td>
+      <td>${r.avg === null ? "-" : r.avg.toFixed(2)}</td>
+      <td class="muted">${r.avg === null ? "-" : r.tb.toFixed(2)}</td>
+      <td class="award ${r.ai !== undefined ? "a" + r.ai : ""}">${esc(r.award || "")}</td>
+      <td>${open ? "▲" : "▼"}</td></tr>${detail}`;
+  };
+  const tbName = CRIT.find(k => k.id === CFG.tieBreak)?.name || "";
+  const missing = ranked.concat(unranked).filter(r => r.n < r.expected);
+  return `
+  <p class="muted">심사위원별 총점에서 최고점 1개와 최저점 1개를 빼고 평균을 냅니다. 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
+  ${missing.length ? `<div class="banner">아직 채점이 덜 된 학급: ${missing.map(r => `${esc(r.c.name)}(${r.n}/${r.expected})`).join(", ")}</div>` : ""}
+  ${ties ? `<div class="banner">완전 동점인 학급이 있습니다. 시상 경계라면 심사위원 협의로 정해 주세요.</div>` : ""}
+  <div class="scroll"><table>
+    <tr><th>순위</th><th class="l">학급</th><th>심사</th><th>평균<br>(최고·최저 제외)</th><th>${esc(tbName)}<br>평균</th><th>시상</th><th></th></tr>
+    ${ranked.map(rowHtml).join("")}${unranked.map(rowHtml).join("")}
+  </table></div>
+  <div style="height:12px"></div>
+  <button class="btn ghost block" data-act="backup">결과 백업 파일 받기 (JSON)</button>
+  <p class="muted">마감 직후 한 번 받아 두면, 무슨 일이 생겨도 원래 점수를 확인할 수 있습니다.</p>`;
+}
+
+function adminPresent() {
+  const step = live().reveal || 0, n = CFG.awards.length;
+  const order = [...CFG.awards].reverse();
+  const label = step === 0 ? `공개 전 (${CFG.nowLabel} 표시)` : `${order.slice(0, step).map(a => a.name).join(" → ")} 공개됨`;
+  return `<div class="card">
+    <h3>수상 발표 진행</h3>
+    <p class="muted">강당 컴퓨터에서 <b>발표 화면</b>을 열어 두고 여기서 한 단계씩 공개하세요. 공개 순서: ${order.map(a => esc(a.name)).join(" → ")}<br>발표 화면에는 공개한 상의 학급 이름만 전달되고, 점수는 전달되지 않습니다.</p>
+    <p><b>현재:</b> ${esc(label)}</p>
+    <div class="row">
+      <button class="btn ghost" data-act="rev" data-d="-1" ${step <= 0 ? "disabled" : ""}>이전</button>
+      <button class="btn red grow" data-act="rev" data-d="1" ${step >= n ? "disabled" : ""}>${step >= n ? "모두 공개됨" : esc(order[step].name) + " 공개"}</button>
+    </div>
+    <div style="height:10px"></div>
+    <button class="btn ghost sm" data-act="rev0">처음으로 (모두 숨기기)</button>
+    ${!live().locked ? `<div class="banner" style="margin-top:12px">아직 채점이 마감되지 않았습니다. 발표 전에 '진행' 탭에서 마감해 주세요.</div>` : ""}
+  </div>
+  <a href="#${CONTEST}/present" target="_blank" rel="noopener"><button class="btn block">발표 화면 새 창으로 열기</button></a>`;
+}
+
+const siteBase = () => G.siteUrl || (location.origin + location.pathname);
+const fmtTime = ts => new Date(ts).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+function adminClasses() {
+  const cl = classes(), link = `${siteBase()}#${CONTEST}/submit`;
+  const subsOf = cid => Object.entries(S.subs[cid] || {}).map(([u, s]) => ({ u, ...s })).sort((a, b) => b.ts - a.ts);
+  const pending = cl.filter(c => subsOf(c.id).some(s => s.ts > (c.appliedTs || 0))).length;
+  return `<div class="card">
+    <h3>학생 제출 링크</h3>
+    <p class="muted">반 대표 학생에게 이 링크를 보내 주세요. 학생 제출본은 여기서 확인하고 <b>반영</b>을 눌러야 심사위원 화면에 나옵니다. 학생은 다른 반 제출본을 보거나 지울 수 없습니다.</p>
+    <div class="row"><input class="inp grow" readonly value="${esc(link)}"><button class="btn sm" data-act="copylink" data-link="${esc(link)}">복사</button></div>
+    <p class="muted" style="margin-top:8px">제출 ${cl.filter(c => subsOf(c.id).length).length}/${cl.length}반 · 반영 대기 ${pending}반</p>
+  </div>` + cl.map((c, i) => {
+    const subs = subsOf(c.id), fresh = subs.filter(s => s.ts > (c.appliedTs || 0));
+    const subBox = subs.length ? `<div class="${fresh.length ? "banner" : "subold"}">
+      <b>학생 제출본 ${subs.length}건</b> ${fresh.length ? `<b>(새 제출 ${fresh.length}건)</b>` : "(모두 확인함)"}
+      ${subs.slice(0, 5).map(s => `<div class="subitem">
+        <div class="muted">${esc(s.by || "")} · ${esc(fmtTime(s.ts))} ${s.ts > (c.appliedTs || 0) ? "<b>새</b>" : ""}</div>
+        <b>제목</b> ${esc(s.title || "-")}<br><b>참여</b> ${esc(s.members || "-")}명<br><b>소개</b> <span style="white-space:pre-wrap">${esc(s.desc || "-")}</span>
+        <div class="row" style="margin-top:6px"><button class="btn sm red" data-act="applysub" data-cid="${esc(c.id)}" data-u="${esc(s.u)}">이걸로 반영</button><button class="btn sm ghost" data-act="delsub" data-cid="${esc(c.id)}" data-u="${esc(s.u)}">삭제</button></div>
+      </div>`).join("")}
+      ${subs.length > 5 ? `<div class="muted">외 ${subs.length - 5}건 (오래된 것)</div>` : ""}
+      ${fresh.length ? `<button class="btn sm ghost" data-act="ignoresub" data-cid="${esc(c.id)}">반영하지 않고 확인만</button>` : ""}
+    </div>` : `<div class="muted" style="margin-top:6px">학생 제출 없음</div>`;
+    return `<div class="card">
+    <div class="row"><span class="chip soft">${i + 1}번째</span><b class="grow" style="font-size:17px">${esc(c.name)}</b></div>
+    ${subBox}
+    <label class="f">학급 이름</label><input class="inp" data-f="name" data-cid="${esc(c.id)}" value="${esc(c.name)}" maxlength="30">
+    <label class="f">${esc(CFG.titleLabel)} (한 줄)</label><input class="inp" data-f="title" data-cid="${esc(c.id)}" value="${esc(c.title || "")}" maxlength="60" placeholder="${esc(CFG.titlePh)}">
+    <label class="f">참여 인원</label><input class="inp" data-f="members" data-cid="${esc(c.id)}" value="${esc(c.members || "")}" maxlength="3" inputmode="numeric" placeholder="예) 28">
+    <label class="f">학급 소개 (심사위원에게 보이는 설명)</label><textarea class="inp" rows="3" data-f="desc" data-cid="${esc(c.id)}" maxlength="300">${esc(c.desc || "")}</textarea>
+    <div style="height:10px"></div><button class="btn sm" data-act="savec" data-cid="${esc(c.id)}">저장</button>
+  </div>`;
+  }).join("");
+}
+
+function adminJudges() {
+  const cl = classes();
+  return `<p class="muted">담임 학급을 지정하면 그 반은 해당 선생님 심사에서 자동으로 빠집니다 (서버에서도 막힘). PIN은 QR 카드에 인쇄되며, 카드는 <b>처음 찍은 휴대폰 한 대에서만</b> 쓸 수 있습니다.</p>
+  ${judges().map(j => {
+    const key = S.keys[j.id], bound = !!S.binds[j.id];
+    return `<div class="card">
+    <div class="row"><input class="inp grow" data-jf="name" data-jid="${esc(j.id)}" value="${esc(j.name)}" maxlength="30" placeholder="이름"></div>
+    <div class="row" style="margin-top:8px">
+      <select class="inp grow" data-jf="homeroom" data-jid="${esc(j.id)}"><option value="">담임 학급 없음 (전체 심사)</option>
+        ${cl.map(c => `<option value="${esc(c.id)}" ${j.homeroom === c.id ? "selected" : ""}>${esc(c.name)} 담임</option>`).join("")}</select>
+      <button class="btn sm" data-act="savej" data-jid="${esc(j.id)}">저장</button>
+    </div>
+    <div class="row wrap2" style="margin-top:8px">
+      <span class="muted">PIN <b class="mono">${esc(fmtKey(key)) || "없음"}</b></span>
+      <span class="chip ${bound ? "ok" : "no"}">${bound ? "휴대폰 연결됨" : "휴대폰 미연결"}</span>
+      <span class="grow"></span>
+      ${bound ? `<button class="btn sm ghost" data-act="unbind" data-jid="${esc(j.id)}">휴대폰 연결 해제</button>` : ""}
+      <button class="btn sm ghost" data-act="newkey" data-jid="${esc(j.id)}">새 PIN</button>
+      <button class="btn sm ghost" data-act="delj" data-jid="${esc(j.id)}">삭제</button>
+    </div></div>`;
+  }).join("")}
+  <button class="btn ghost block" data-act="addj">+ 심사위원 추가</button>
+  <div style="height:8px"></div>
+  <a href="#${CONTEST}/print"><button class="btn red block">QR 인쇄물 (A4) 만들기</button></a>
+  <p class="muted">새 PIN을 발급하면 예전 카드는 바로 쓸 수 없게 되니 다시 인쇄해 주세요.</p>
+
+  <h2>보안</h2>
+  <div class="card">
+    <h3>카드를 잃어버렸거나 사진이 찍혔다면</h3>
+    <p class="muted">그 심사위원의 <b>새 PIN</b>을 누르고 카드를 다시 인쇄하세요. 예전 카드와 그 카드로 연결된 휴대폰은 즉시 막힙니다. 휴대폰을 바꿔야 할 때는 <b>휴대폰 연결 해제</b>만 누르면 됩니다.</p>
+    <button class="btn ghost" data-act="allkeys">모든 심사위원 PIN 새로 발급</button>
+  </div>
+  <div class="card" data-keep2>
+    <h3>관리자 코드 변경</h3>
+    <p class="muted">바꾸면 다른 기기의 관리자 로그인은 모두 해제됩니다. 8자 이상, 영문과 숫자를 섞어 주세요.</p>
+    <input id="nc1" class="inp" type="password" autocomplete="new-password" placeholder="새 코드">
+    <div style="height:6px"></div>
+    <input id="nc2" class="inp" type="password" autocomplete="new-password" placeholder="새 코드 한 번 더">
+    <div style="height:10px"></div><button class="btn sm" data-act="chcode">관리자 코드 바꾸기</button>
+  </div>
+  <h2>위험 구역</h2>
+  <div class="card"><p class="muted">리허설 때 넣은 점수를 모두 지울 때 사용하세요. 학급·심사위원 정보는 남습니다.</p>
+    <button class="btn ghost" data-act="wipe">점수 전체 삭제</button></div>`;
+}
+
+async function initDefaults() {
+  const classesObj = {}, judgesObj = {}, keys = {};
+  for (let i = 1; i <= G.classCount; i++) classesObj["c" + i] = { name: `${G.grade}학년 ${i}반`, title: "", desc: "", members: "", order: i };
+  judgesObj.j00 = { name: `${G.grade}학년 부장`, homeroom: "", order: 0 };
+  for (let i = 1; i <= G.classCount; i++) judgesObj["j" + String(i).padStart(2, "0")] = { name: `${i}반 담임`, homeroom: "c" + i, order: i };
+  judgesObj.j90 = { name: "초청 선생님", homeroom: "", order: 90 };
+  Object.keys(judgesObj).forEach(id => keys[id] = genKey());
+  await adm(() => U({ "pub/classes": classesObj, "pub/judges": judgesObj, "pub/live": { current: "", locked: false, reveal: 0 }, "secret/keys": keys }), "기본값을 만들었습니다");
+}
+
+/* ---------------- 발표 화면 ---------------- */
+function viewPresent() {
+  const L = live(), step = L.reveal || 0;
+  const fsBtn = `<button class="fs" data-act="fs">전체화면</button>`;
+  const tiers = (pub().results && pub().results.tiers) ? Object.values(pub().results.tiers) : [];
+  if (!step || !tiers.length) {
+    const c = L.current && cls(L.current);
+    const idx = c ? classes().findIndex(x => x.id === L.current) + 1 : 0;
+    return `<div class="pres"><div class="ttl">${esc(CFG.title)}</div><div class="st">${esc(CFG.subtitle)}</div>
+      ${c ? `<div class="now">${idx}번째 ${esc(CFG.actLabel)}</div><div class="nowc">${esc(c.name)}</div>${c.title ? `<div class="nows">${esc(c.title)}</div>` : ""}` : ""}
+    </div>${fsBtn}`;
+  }
+  return `<div class="pres"><div class="ttl">${esc(CFG.title)} 결과</div>
+    <div class="stage">${tiers.sort((a, b) => a.ai - b.ai).map(t => `<div class="tier t${+t.ai} ${(t.classes ? Object.values(t.classes) : []).length > 3 || CFG.awards.length < 4 ? "wide" : ""}"><div class="nm">${esc(t.name)}${t.prize ? ` <span style="opacity:.6;font-size:.6em">${esc(t.prize)}</span>` : ""}</div>
+      <div class="cs">${(t.classes ? Object.values(t.classes) : []).map(r => `<div class="c">${esc(r.name)}${r.title ? `<small>${esc(r.title)}</small>` : ""}</div>`).join("") || `<div class="c">-</div>`}</div></div>`).join("")}</div>
+  </div>${fsBtn}`;
+}
+
+/* ---------------- 학생 제출 ---------------- */
+function viewSubmit() {
+  const what = CONTEST === "video" ? "영상" : "공연";
+  if (ui.subDone) {
+    return topbar("학급 정보 제출") + `<div class="wrap"><div class="card" style="text-align:center;padding:32px 16px">
+      <div style="font-size:44px">✅</div><h2>${esc(clsName(ui.subDone))} 제출 완료!</h2>
+      <p class="muted">선생님이 확인한 뒤 심사위원 화면에 올라갑니다.<br>고칠 내용이 있으면 이 휴대폰에서 다시 제출하면 바뀝니다.</p>
+      <button class="btn ghost" data-act="subagain">다시 제출하기</button></div></div>`;
+  }
+  const cl = classes();
+  if (!cl.length) return topbar("학급 정보 제출") + `<div class="wrap"><div class="card">아직 준비 중입니다. 선생님께 문의해 주세요.</div></div>`;
+  return topbar("학급 정보 제출") + `<div class="wrap" data-keep>${banners()}
+    <div class="card">
+      <h3>우리 반 ${what}을 소개해 주세요</h3>
+      <p class="muted">심사위원 선생님들이 채점할 때 보는 설명입니다. 반 대표 한 명이 제출해 주세요.</p>
+      <label class="f">학급 *</label>
+      <select id="s_cls" class="inp"><option value="">선택하세요</option>${cl.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>
+      <label class="f">${esc(CFG.titleLabel)} *</label>
+      <input id="s_title" class="inp" maxlength="60" placeholder="${esc(CFG.titlePh)}">
+      <label class="f">참여 인원</label>
+      <input id="s_mem" class="inp" inputmode="numeric" maxlength="3" placeholder="예) 28">
+      <label class="f">${what} 소개 * <span id="s_cnt">0/300</span></label>
+      <textarea id="s_desc" class="inp" rows="5" maxlength="300" placeholder="${esc(CFG.descPh)}"></textarea>
+      <label class="f">제출하는 사람 *</label>
+      <input id="s_by" class="inp" maxlength="20" placeholder="예) 반장 홍길동">
+      <div style="height:14px"></div>
+      <button class="btn red block" data-act="subsend">제출하기</button>
+    </div>
+    <div class="banner">${esc(CFG.fileNote)}</div>
+  </div>`;
+}
+async function sendSubmission() {
+  const v = id => document.getElementById(id).value.trim();
+  const cid = v("s_cls"), title = v("s_title"), members = v("s_mem").replace(/\D/g, "").slice(0, 3), desc = v("s_desc"), by = v("s_by");
+  if (!cid) return toast("학급을 선택해 주세요");
+  if (!title || !desc || !by) return toast("* 표시된 칸을 모두 채워 주세요");
+  const data = { title: title.slice(0, 60), desc: desc.slice(0, 300), by: by.slice(0, 20), ts: Date.now() };
+  if (members) data.members = members;
+  try { await W(`submissions/${cid}/${uid}`, data); }
+  catch { return toast("제출하지 못했습니다. 잠시 뒤 다시 시도해 주세요."); }
+  ui.subDone = cid; render(true); window.scrollTo(0, 0);
+}
+
+/* ---------------- A4 인쇄물 ---------------- */
+function qrSvg(text, mm) {
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace("<svg ", `<svg style="width:${mm}mm;height:${mm}mm" `);
+}
+function viewPrint() {
+  if (!isAdmin) return topbar("QR 인쇄물") + `<div class="wrap"><div class="card">${checkingA ? "확인 중…" : `관리자만 볼 수 있습니다. <a href="#${CONTEST}/admin">관리자 로그인</a>`}</div></div>`;
+  const js = judges(), base = siteBase(), host = base.replace(/^https?:\/\//, "");
+  const judgeUrl = j => `${base}#${CONTEST}/judge/${encodeURIComponent(j.id)}/${encodeURIComponent(S.keys[j.id] || "")}`;
+  const card = j => `<div class="qcard">
+    <div class="qh"><span>${esc(CFG.title)}</span><span>심사위원 전용</span></div>
+    <div class="qn">${esc(j.name)}</div>
+    <div class="qs">${j.homeroom ? `${esc(clsName(j.homeroom))}은(는) 심사에서 자동 제외됩니다` : "전체 학급을 심사합니다"}</div>
+    <div class="qq">${S.keys[j.id] ? qrSvg(judgeUrl(j), 44) : "PIN 없음"}</div>
+    <div class="qp">PIN <b>${esc(fmtKey(S.keys[j.id]))}</b></div>
+    <ol class="qo">
+      <li>휴대폰 카메라로 QR을 찍으면 <b>내 채점 화면</b>이 바로 열립니다.</li>
+      <li>${esc(CFG.judgeHint)}</li>
+      <li>기준별 점수 버튼을 누르고 <b>제출</b>하세요. 마감 전까지 수정할 수 있습니다.</li>
+    </ol>
+    <div class="qw">처음 찍은 휴대폰 한 대에서만 쓸 수 있습니다. 다른 분과 공유하지 마세요.</div>
+    <div class="qb">QR이 안 될 때: ${esc(host)} → ${esc(CFG.short)} → 심사위원 → 이름 선택 → 위 PIN 입력</div>
+  </div>`;
+  const pages = [];
+  for (let i = 0; i < js.length; i += 4) pages.push(js.slice(i, i + 4));
+  const crit = CRIT.map(k => `${esc(k.name)} ${k.max}`).join(" · ");
+  const order = [...CFG.awards].reverse().map(a => esc(a.name)).join("→");
+  const adminSheet = `<section class="sheet">
+    <div class="ah"><div><div class="at">${esc(CFG.title)} 심사 안내</div><div class="as">${esc(CFG.subtitle)}</div></div><div class="keep">관리자 보관용<br>배부 금지</div></div>
+    <table class="atb">
+      <tr><th>화면</th><th>주소</th><th>QR</th></tr>
+      <tr><td><b>관리자</b><br><span class="muted">코드는 인쇄하지 않음</span></td><td class="u">${esc(base)}#${CONTEST}/admin<br><span>${esc(CFG.actLabel)} 순서 · ${esc(CFG.nowLabel)} · 진행 현황 · 마감 · 결과</span></td><td>${qrSvg(`${base}#${CONTEST}/admin`, 20)}</td></tr>
+      <tr><td><b>학생 제출</b><br>반 대표 학생</td><td class="u">${esc(base)}#${CONTEST}/submit<br><span>학생이 제목·소개 제출 → 관리자 '학급 정보' 탭에서 반영</span></td><td>${qrSvg(`${base}#${CONTEST}/submit`, 20)}</td></tr>
+      <tr><td><b>발표 화면</b><br>강당 컴퓨터</td><td class="u">${esc(base)}#${CONTEST}/present<br><span>${esc(CFG.nowLabel)} 표시, 발표 때 ${order} 공개</span></td><td>${qrSvg(`${base}#${CONTEST}/present`, 20)}</td></tr>
+    </table>
+    <h4>심사위원 명단 · PIN</h4>
+    <table class="atb jt"><tr><th>#</th><th>심사위원</th><th>담임 학급 (심사 제외)</th><th>PIN</th><th>배부 확인</th></tr>
+      ${js.map((j, i) => `<tr><td>${i + 1}</td><td>${esc(j.name)}</td><td>${j.homeroom ? esc(clsName(j.homeroom)) : "–"}</td><td class="mono"><b>${esc(fmtKey(S.keys[j.id]))}</b></td><td></td></tr>`).join("")}
+    </table>
+    <h4>채점 방식</h4>
+    <ul class="al">
+      <li>심사기준: ${crit} (100점)</li>
+      <li>학급마다 심사위원별 총점에서 <b>최고점 1개·최저점 1개를 빼고 평균</b>을 냅니다. 동점이면 '${esc(CRIT.find(k => k.id === CFG.tieBreak)?.name || "")}' 평균이 높은 반이 앞섭니다.</li>
+      <li>시상: ${CFG.awards.map(a => `${esc(a.name)} ${a.count}팀`).join(" · ")}</li>
+    </ul>
+    <h4>당일 진행 순서</h4>
+    <ol class="al">
+      <li>시작 전: 강당 컴퓨터에서 발표 화면을 열어 전체화면으로 띄우고, 심사위원께 QR 카드를 나눠 드린 뒤 <b>그 자리에서 바로 찍어</b> 이름이 맞는지 확인합니다.</li>
+      <li>반 순서마다 관리자 화면 <b>진행 → ${esc(CFG.actLabel)}</b>를 누릅니다.</li>
+      <li>마지막 반이 끝나면 진행 현황표에서 빠진 점수를 확인하고 <b>채점 마감</b> → <b>결과 백업 파일 받기</b>.</li>
+      <li><b>결과</b> 탭에서 순위를 확인한 뒤(동점 표시 확인), <b>발표</b> 탭에서 한 단계씩 공개합니다.</li>
+    </ol>
+  </section>`;
+  const subCard = `<div class="qcard">
+    <div class="qh" style="background:#333"><span>${esc(CFG.title)}</span><span>학급 게시용</span></div>
+    <div class="qn" style="font-size:19pt">우리 반 ${CONTEST === "video" ? "영상" : "공연"}을 소개해 주세요</div>
+    <div class="qs">반 대표 한 명이 제출하면 선생님 확인 후 심사위원 화면에 올라갑니다</div>
+    <div class="qq">${qrSvg(`${base}#${CONTEST}/submit`, 44)}</div>
+    <ol class="qo">
+      <li>휴대폰 카메라로 QR을 찍습니다.</li>
+      <li>학급을 고르고 <b>제목·참여 인원·소개</b>를 적어 제출합니다.</li>
+      <li>고칠 내용이 있으면 같은 휴대폰에서 다시 제출하세요.</li>
+    </ol>
+    <div class="qw">${esc(CFG.fileNote)}</div>
+    <div class="qb">${esc(host)}#${CONTEST}/submit</div>
+  </div>`;
+  if (!pages.length || pages.at(-1).length === 4) pages.push([]);
+  const last = pages.length - 1;
+  const cardSheets = pages.map((p, i) => `<section class="sheet cards">${p.map(card).join("")}${i === last ? subCard : ""}</section>`).join("");
+  return `<div class="ptools"><a href="#${CONTEST}/admin"><button class="btn ghost">← 관리자</button></a>
+    <span class="muted grow">관리자용 1장 + 심사위원 카드 ${pages.length}장 (한 장에 4칸, 점선을 따라 자르세요 · 마지막 칸은 학급 게시용)</span>
+    <button class="btn red" data-act="print">인쇄</button></div>${adminSheet}${cardSheets}`;
+}
+
+/* ---------------- 렌더 ---------------- */
+function render(force) {
+  const view = parseHash().view;
+  if (fatal) { $app.innerHTML = topbar("연결 오류") + `<div class="wrap"><div class="banner err">${esc(fatal)}</div></div>`; return; }
+  if (!loaded) { $app.innerHTML = `<div class="wrap"><p class="muted">불러오는 중…</p></div>`; return; }
+  if (!force) {
+    // 입력 중인 화면은 실시간 갱신으로 지우지 않음
+    const ae = document.activeElement;
+    if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $app.contains(ae)) return;
+    if ($app.querySelector("[data-keep]")) return;
+  }
+  document.body.classList.toggle("present", view === "present");
+  document.body.classList.toggle("printing", view === "print");
+  const y = window.scrollY;
+  $app.innerHTML = view === "judge" ? viewJudge() : view === "admin" ? viewAdmin() : view === "present" ? viewPresent()
+    : view === "print" ? viewPrint() : view === "submit" ? viewSubmit() : viewHome();
+  window.scrollTo(0, y);
+}
+
+/* ---------------- 이벤트 ---------------- */
+document.addEventListener("input", e => { if (e.target.id === "s_desc") { const c = document.getElementById("s_cnt"); if (c) c.textContent = `${e.target.value.length}/300`; } });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.target.tagName === "TEXTAREA") return;
+  const id = e.target.id;
+  const act = id === "lp" ? "jlogin" : id === "ap" ? "alogin" : id === "ac2" ? "asetup" : null;
+  if (act) document.querySelector(`[data-act="${act}"]`)?.click();
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
+  const a = b.dataset.act, cid = b.dataset.cid, jid = b.dataset.jid;
+  const val = id => (document.getElementById(id)?.value || "").trim();
+  const fe = document.activeElement; if (fe && fe !== b && /INPUT|TEXTAREA|SELECT/.test(fe.tagName) && !["jlogin", "alogin", "asetup", "chcode", "savec", "savej"].includes(a)) fe.blur();
+  switch (a) {
+    case "jlogin": return judgeLogin(val("lj"), val("lp"));
+    case "open": ui.cid = cid; ui.draft = null; render(true); return window.scrollTo(0, 0);
+    case "back": ui.cid = null; ui.draft = null; return render(true);
+    case "pick": ui.draft.s[b.dataset.k] = +b.dataset.v; return render(true);
+    case "submit": return submitScore();
+    case "alogin": return adminLogin(val("ap"));
+    case "asetup": return adminSetup(val("ac1"), val("ac2"));
+    case "alogout": return adminLogout();
+    case "chcode": { const c1 = val("nc1"), c2 = val("nc2"); await changeAdminCode(c1, c2); return render(true); }
+    case "init": return initDefaults();
+    case "tab": ui.tab = b.dataset.t; return render(true);
+    case "lock": return adm(() => W("pub/live/locked", !live().locked));
+    case "cur": return adm(() => W("pub/live/current", live().current === cid ? "" : cid));
+    case "mv": {
+      const cl = classes(), i = cl.findIndex(c => c.id === cid), j = i + +b.dataset.d;
+      if (j < 0 || j >= cl.length) return;
+      const upd = {}; cl.splice(j, 0, cl.splice(i, 1)[0]); cl.forEach((c, k) => upd[`pub/classes/${c.id}/order`] = k + 1);
+      return adm(() => U(upd));
+    }
+    case "row": ui.openRow = ui.openRow === cid ? null : cid; return render(true);
+    case "rev": return publishResults((live().reveal || 0) + +b.dataset.d);
+    case "rev0": return publishResults(0);
+    case "backup": {
+      const data = { contest: CONTEST, exportedAt: new Date().toISOString(), pub: S.pub, scores: S.scores, result: compute().ranked.map(r => ({ rank: r.rank, class: r.c.name, avg: r.avg, award: r.award || "" })) };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob), link = document.createElement("a");
+      link.href = url; link.download = `${CONTEST}-result-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.json`;
+      document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    case "savec": {
+      const g = f => (document.querySelector(`[data-f="${f}"][data-cid="${cid}"]`)?.value || "").trim();
+      await adm(() => U({ [`pub/classes/${cid}/name`]: (g("name") || cls(cid).name).slice(0, 30), [`pub/classes/${cid}/title`]: g("title").slice(0, 60),
+        [`pub/classes/${cid}/members`]: g("members").replace(/\D/g, "").slice(0, 3), [`pub/classes/${cid}/desc`]: g("desc").slice(0, 300) }), "저장했습니다");
+      document.activeElement?.blur(); return render(true);
+    }
+    case "applysub": {
+      const sb = S.subs[cid]?.[b.dataset.u]; if (!sb) return;
+      const maxTs = Math.max(...Object.values(S.subs[cid]).map(s => s.ts));
+      return adm(() => U({ [`pub/classes/${cid}/title`]: sb.title || "", [`pub/classes/${cid}/members`]: sb.members || "", [`pub/classes/${cid}/desc`]: sb.desc || "", [`pub/classes/${cid}/appliedTs`]: maxTs }), `${clsName(cid)}에 반영했습니다`);
+    }
+    case "ignoresub": {
+      const maxTs = Math.max(...Object.values(S.subs[cid] || {}).map(s => s.ts));
+      return adm(() => W(`pub/classes/${cid}/appliedTs`, maxTs));
+    }
+    case "delsub": if (!confirm("이 제출본을 삭제할까요?")) return; return adm(() => W(`submissions/${cid}/${b.dataset.u}`, null));
+    case "savej": {
+      const g = f => (document.querySelector(`[data-jf="${f}"][data-jid="${jid}"]`)?.value || "").trim();
+      const name = g("name").slice(0, 30), hr = g("homeroom");
+      if (!name) return toast("이름을 입력해 주세요");
+      const upd = { [`pub/judges/${jid}/name`]: name, [`pub/judges/${jid}/homeroom`]: hr };
+      if (hr && scoreOf(hr, jid)) upd[`scores/${jid}/${hr}`] = null; // 담임 반이 된 학급의 점수는 제거
+      await adm(() => U(upd), "저장했습니다");
+      document.activeElement?.blur(); return render(true);
+    }
+    case "addj": {
+      const id = "j" + Date.now().toString(36);
+      return adm(() => U({ [`pub/judges/${id}`]: { name: "새 심사위원", homeroom: "", order: 50 }, [`secret/keys/${id}`]: genKey() }));
+    }
+    case "delj":
+      if (!confirm(`${jdg(jid).name} 심사위원을 삭제할까요? 이 분이 넣은 점수도 함께 지워집니다.`)) return;
+      return adm(() => U({ [`pub/judges/${jid}`]: null, [`secret/keys/${jid}`]: null, [`scores/${jid}`]: null, [`binds/${jid}`]: null }));
+    case "newkey":
+      if (!confirm(`${jdg(jid).name}의 PIN을 새로 만들까요? 예전 카드와 연결된 휴대폰은 바로 막힙니다. 점수는 그대로 남습니다.`)) return;
+      return adm(() => U({ [`secret/keys/${jid}`]: genKey(), [`binds/${jid}`]: null }), "새 PIN을 만들었습니다. 카드를 다시 인쇄해 주세요.");
+    case "unbind":
+      if (!confirm(`${jdg(jid).name}의 휴대폰 연결을 해제할까요? 같은 카드를 다른 휴대폰에서 찍을 수 있게 됩니다.`)) return;
+      return adm(() => W(`binds/${jid}`, null), "연결을 해제했습니다");
+    case "allkeys": {
+      if (!confirm("모든 심사위원의 PIN을 새로 만들까요? 이미 나눠 준 카드는 전부 쓸 수 없게 됩니다.")) return;
+      const upd = { binds: null }; judges().forEach(j => upd[`secret/keys/${j.id}`] = genKey());
+      return adm(() => U(upd), "모든 PIN을 새로 만들었습니다. 카드를 다시 인쇄해 주세요.");
+    }
+    case "wipe":
+      if (!confirm("모든 점수를 삭제할까요? 되돌릴 수 없습니다.")) return;
+      return adm(() => U({ scores: null, "pub/live/reveal": 0, "pub/live/locked": false, "pub/results": null }), "점수를 모두 지웠습니다");
+    case "subsend": return sendSubmission();
+    case "subagain": ui.subDone = null; return render(true);
+    case "copylink": try { await navigator.clipboard.writeText(b.dataset.link); toast("링크를 복사했습니다"); } catch { toast("칸을 길게 눌러 복사하세요"); } return;
+    case "print": return window.print();
+    case "fs": return document.documentElement.requestFullscreen?.();
+  }
+});
