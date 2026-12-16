@@ -14,7 +14,7 @@ window.APP_CONFIG = {
     appId: "1:312252188146:web:f85a53f54c624c101d976b"
   },
 
-  adminPin: "0000",
+  adminPin: "2357",
 
   title: "학급 퍼포먼스 대회",
   subtitle: "12월 30일(수) 4·5·6교시 · 연나래관",
