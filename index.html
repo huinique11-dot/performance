@@ -210,7 +210,9 @@ const scoreOf = (cid, jid) => (S.scores && S.scores[cid] && S.scores[cid][jid]) 
 const clsName = cid => (S.classes && S.classes[cid] && S.classes[cid].name) || cid;
 
 function route() { return (location.hash || "#").slice(1).split("/")[0]; }
-window.addEventListener("hashchange", () => { ui.cid = null; ui.draft = null; render(); });
+window.addEventListener("hashchange", () => { ui.cid = null; ui.draft = null; render(true); });
+document.addEventListener("input", e => { if (e.target.id === "s_desc") { const c = document.getElementById("s_cnt"); if (c) c.textContent = `${e.target.value.length}/300`; } });
+document.addEventListener("change", e => { if (e.target.id === "s_cls") subStatus(); });
 
 /* ---------------- 집계 ---------------- */
 function compute() {
@@ -258,6 +260,7 @@ function viewHome() {
   return topbar(CFG.subtitle) + `<div class="wrap">${banners()}
     <a href="#judge"><button class="home-btn"><b>심사위원</b><span class="muted">이름과 PIN으로 들어가 학급별로 채점합니다</span></button></a>
     <a href="#admin"><button class="home-btn"><b>관리자</b><span class="muted">공연 순서 · 진행 현황 · 학급/심사위원 설정 · 결과</span></button></a>
+    <a href="#submit"><button class="home-btn"><b>학급 정보 제출 (학생)</b><span class="muted">우리 반 공연 제목·소개를 심사위원께 보냅니다</span></button></a>
     <a href="#present"><button class="home-btn"><b>발표 화면</b><span class="muted">강당 스크린용 (현재 무대 / 수상 발표)</span></button></a>
   </div>`;
 }
@@ -317,6 +320,7 @@ function viewJudgeScore(jid, cid) {
       <div class="muted">${idx}번째 순서 ${L.current === cid ? `<span class="chip live">지금 무대</span>` : ""}</div>
       <div class="big">${esc(c.name)}</div>
       ${c.title ? `<div class="song">${esc(c.title)}</div>` : ""}
+      ${c.members ? `<div class="muted" style="margin-top:4px">참여 ${esc(c.members)}명</div>` : ""}
       ${c.desc ? `<p>${esc(c.desc)}</p>` : ""}
     </div>
     ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : ""}
@@ -469,13 +473,31 @@ function adminPresent() {
 }
 
 function adminClasses() {
-  return classes().map((c, i) => `<div class="card">
-    <div class="row"><div class="cls" style="border:0;padding:0;margin:0"><div class="no">${i + 1}</div></div><b class="grow">${esc(c.name)}</b></div>
+  const subs = S.submissions || {}, cls = classes();
+  const pending = cls.filter(c => subs[c.id] && subs[c.id].ts > (c.appliedTs || 0)).length;
+  const link = siteBase() + "#submit";
+  return `<div class="card">
+    <h3>학생 제출 링크</h3>
+    <p class="muted">반 대표 학생에게 이 링크를 보내 주세요. 학생이 제출한 내용은 여기서 확인하고 <b>반영</b>을 눌러야 심사위원 화면에 나옵니다.</p>
+    <div class="row"><input class="inp grow" readonly value="${esc(link)}"><button class="btn sm" data-act="copylink" data-link="${esc(link)}">복사</button></div>
+    <p class="muted" style="margin-top:8px">제출 ${cls.filter(c => subs[c.id]).length}/${cls.length}반 · 반영 대기 ${pending}건</p>
+  </div>` + cls.map((c, i) => {
+    const sb = subs[c.id], isNew = sb && sb.ts > (c.appliedTs || 0);
+    const subBox = sb ? `<div class="${isNew ? "banner" : "muted"}" style="${isNew ? "" : "background:#f5f5f5;border-radius:12px;padding:10px 14px;margin:10px 0"}">
+      <b>학생 제출본</b> · ${esc(sb.by || "")} · ${new Date(sb.ts).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} ${isNew ? "<b>(새 제출)</b>" : "(반영됨)"}
+      <div style="margin-top:6px"><b>제목</b> ${esc(sb.title || "-")}<br><b>참여</b> ${esc(sb.members || "-")}명<br><b>소개</b> <span style="white-space:pre-wrap">${esc(sb.desc || "-")}</span></div>
+      ${isNew ? `<div class="row" style="margin-top:8px"><button class="btn sm red" data-act="applysub" data-cid="${c.id}">반영</button><button class="btn sm ghost" data-act="ignoresub" data-cid="${c.id}">반영 안 함</button></div>` : ""}
+    </div>` : `<div class="muted" style="margin-top:6px">학생 제출 없음</div>`;
+    return `<div class="card">
+    <div class="row"><span class="chip" style="background:#f1e3df;color:var(--red-d);font-weight:700">${i + 1}번째</span><b class="grow" style="font-size:17px">${esc(c.name)}</b></div>
+    ${subBox}
     <label class="f">학급 이름</label><input class="inp" data-f="name" data-cid="${c.id}" value="${esc(c.name)}">
-    <label class="f">곡명 / 콘셉트 (한 줄)</label><input class="inp" data-f="title" data-cid="${c.id}" value="${esc(c.title || "")}" placeholder="예) 'Dynamite' + 'Hype Boy' 메들리">
-    <label class="f">학급 소개 (심사위원에게 보이는 설명)</label><textarea class="inp" rows="3" data-f="desc" data-cid="${c.id}" placeholder="예) 반 전원 28명이 참여, 1년 동안의 추억을 담은 안무">${esc(c.desc || "")}</textarea>
+    <label class="f">공연 제목 / 곡명 (한 줄)</label><input class="inp" data-f="title" data-cid="${c.id}" value="${esc(c.title || "")}" placeholder="예) 'Dynamite' + 'Hype Boy' 메들리">
+    <label class="f">참여 인원</label><input class="inp" data-f="members" data-cid="${c.id}" value="${esc(c.members || "")}" inputmode="numeric" placeholder="예) 28">
+    <label class="f">학급 소개 (심사위원에게 보이는 설명)</label><textarea class="inp" rows="3" data-f="desc" data-cid="${c.id}" placeholder="예) 1년 동안의 추억을 담은 안무">${esc(c.desc || "")}</textarea>
     <div style="height:10px"></div><button class="btn sm" data-act="savec" data-cid="${c.id}">저장</button>
-  </div>`).join("");
+  </div>`;
+  }).join("");
 }
 
 function adminJudges() {
@@ -532,6 +554,53 @@ function viewPresent() {
   </div>${fsBtn}`;
 }
 
+/* ---------------- 학생 제출 ---------------- */
+function viewSubmit() {
+  if (ui.subDone) {
+    const c = S.classes && S.classes[ui.subDone];
+    return topbar("학급 정보 제출") + `<div class="wrap"><div class="card" style="text-align:center;padding:32px 16px">
+      <div style="font-size:44px">✅</div><h2>${esc(c ? c.name : "")} 제출 완료!</h2>
+      <p class="muted">선생님이 확인한 뒤 심사위원 화면에 올라갑니다.<br>고칠 내용이 있으면 다시 제출하면 됩니다(마지막 제출본이 반영돼요).</p>
+      <button class="btn ghost" data-act="subagain">다시 제출하기</button></div></div>`;
+  }
+  const cls = classes();
+  if (!cls.length) return topbar("학급 정보 제출") + `<div class="wrap"><div class="card">아직 준비 중입니다. 선생님께 문의해 주세요.</div></div>`;
+  return topbar("학급 정보 제출") + `<div class="wrap" id="subform">
+    <div class="card">
+      <h3>우리 반 공연을 소개해 주세요</h3>
+      <p class="muted">심사위원 선생님들이 채점할 때 보는 설명입니다. 반 대표 한 명이 제출해 주세요.</p>
+      <label class="f">학급 *</label>
+      <select id="s_cls" class="inp"><option value="">선택하세요</option>${cls.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>
+      <div id="s_status" class="muted" style="margin-top:6px"></div>
+      <label class="f">공연 제목 / 곡명 *</label>
+      <input id="s_title" class="inp" maxlength="60" placeholder="예) 'Dynamite' + 'Hype Boy' 메들리">
+      <label class="f">참여 인원</label>
+      <input id="s_mem" class="inp" inputmode="numeric" maxlength="3" placeholder="예) 28">
+      <label class="f">공연 소개 * <span id="s_cnt">0/300</span></label>
+      <textarea id="s_desc" class="inp" rows="5" maxlength="300" placeholder="예) 1년 동안의 추억을 담아 반 전원이 함께 만든 무대입니다. 중간에 담임 선생님과의 깜짝 무대가 있어요!"></textarea>
+      <label class="f">제출하는 사람 *</label>
+      <input id="s_by" class="inp" maxlength="20" placeholder="예) 반장 홍길동">
+      <div style="height:14px"></div>
+      <button class="btn red block" data-act="subsend">제출하기</button>
+    </div>
+    <div class="banner">음원 파일은 이 페이지가 아니라 <b>12/28(월)까지 김휘영 선생님께</b> 따로 제출해야 합니다.</div>
+  </div>`;
+}
+function subStatus() {
+  const cid = document.getElementById("s_cls")?.value, el = document.getElementById("s_status");
+  if (!el) return;
+  const sb = cid && S.submissions && S.submissions[cid];
+  el.textContent = sb ? `이미 제출됨 (${sb.by || ""}). 다시 제출하면 새 내용으로 바뀝니다.` : "";
+}
+async function sendSubmission() {
+  const v = id => document.getElementById(id).value.trim();
+  const cid = v("s_cls"), title = v("s_title"), members = v("s_mem").replace(/\D/g, ""), desc = v("s_desc"), by = v("s_by");
+  if (!cid) return toast("학급을 선택해 주세요");
+  if (!title || !desc || !by) return toast("* 표시된 칸을 모두 채워 주세요");
+  await store.set(`submissions/${cid}`, { title: title.slice(0, 60), members: members.slice(0, 3), desc: desc.slice(0, 300), by: by.slice(0, 20), ts: Date.now() });
+  ui.subDone = cid; render(true); window.scrollTo(0, 0);
+}
+
 /* ---------------- A4 인쇄물 (관리자용 1장 + 심사위원 QR 카드) ---------------- */
 const siteBase = () => CFG.siteUrl || (location.origin + location.pathname);
 function qrSvg(text, mm) {
@@ -564,6 +633,7 @@ function viewPrint() {
     <table class="atb">
       <tr><th>화면</th><th>주소</th><th>QR</th></tr>
       <tr><td><b>관리자</b><br>PIN <b class="big">${esc(CFG.adminPin)}</b></td><td class="u">${esc(base)}#admin<br><span>공연 순서 · 지금 무대 · 진행 현황 · 마감 · 결과</span></td><td>${qrSvg(base + "#admin", 22)}</td></tr>
+      <tr><td><b>학생 제출</b><br>반 대표 학생</td><td class="u">${esc(base)}#submit<br><span>학생이 공연 제목·소개 제출 → 관리자 '학급 정보' 탭에서 반영</span></td><td>${qrSvg(base + "#submit", 22)}</td></tr>
       <tr><td><b>발표 화면</b><br>강당 컴퓨터</td><td class="u">${esc(base)}#present<br><span>공연 중 '지금 무대' 표시, 발표 때 동상→은상→금상→대상 공개</span></td><td>${qrSvg(base + "#present", 22)}</td></tr>
     </table>
     <h4>심사위원 명단 · PIN</h4>
@@ -591,16 +661,17 @@ function viewPrint() {
 }
 
 /* ---------------- 렌더 & 이벤트 ---------------- */
-function render() {
+function render(force) {
   if (!loaded) { $app.innerHTML = `<div class="wrap"><p class="muted">불러오는 중…</p></div>`; return; }
   // 입력 중인 칸이 있으면 덮어쓰지 않도록 관리자 편집 탭에서는 포커스 유지
   const ae = document.activeElement;
   if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT") && route() === "admin" && ["classes", "judges"].includes(ui.tab)) return;
   const r = route();
+  if (!force && r === "submit" && document.getElementById("subform")) { subStatus(); return; }
   document.body.classList.toggle("present", r === "present");
   const y = window.scrollY;
   document.body.classList.toggle("printing", r === "print");
-  $app.innerHTML = r === "judge" ? viewJudge() : r === "admin" ? viewAdmin() : r === "present" ? viewPresent() : r === "print" ? viewPrint() : viewHome();
+  $app.innerHTML = r === "judge" ? viewJudge() : r === "admin" ? viewAdmin() : r === "present" ? viewPresent() : r === "print" ? viewPrint() : r === "submit" ? viewSubmit() : viewHome();
   window.scrollTo(0, y);
 }
 
@@ -633,7 +704,7 @@ document.addEventListener("click", async e => {
     case "rev0": return store.set("live/reveal", 0);
     case "savec": {
       const g = f => document.querySelector(`[data-f="${f}"][data-cid="${cid}"]`).value.trim();
-      await store.update(`classes/${cid}`, { name: g("name") || S.classes[cid].name, title: g("title"), desc: g("desc") });
+      await store.update(`classes/${cid}`, { name: g("name") || S.classes[cid].name, title: g("title"), members: g("members"), desc: g("desc") });
       document.activeElement && document.activeElement.blur(); toast("저장했습니다"); return render();
     }
     case "savej": {
@@ -658,6 +729,15 @@ document.addEventListener("click", async e => {
       await store.update("", { scores: null, "live/reveal": 0, "live/locked": false }); return toast("점수를 모두 지웠습니다");
     case "fs": return document.documentElement.requestFullscreen?.();
     case "print": return window.print();
+    case "subsend": return sendSubmission();
+    case "subagain": ui.subDone = null; return render(true);
+    case "copylink": try { await navigator.clipboard.writeText(b.dataset.link); toast("링크를 복사했습니다"); } catch { toast("복사가 안 되면 칸을 길게 눌러 복사하세요"); } return;
+    case "applysub": {
+      const sb = S.submissions[cid];
+      await store.update(`classes/${cid}`, { title: sb.title || "", members: sb.members || "", desc: sb.desc || "", appliedTs: sb.ts });
+      return toast(`${clsName(cid)} 제출본을 반영했습니다`);
+    }
+    case "ignoresub": return store.update(`classes/${cid}`, { appliedTs: S.submissions[cid].ts });
   }
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter") { if (document.getElementById("lp")) judgeLogin(); else if (document.getElementById("ap")) document.querySelector('[data-act="alogin"]').click(); } });
