@@ -7,8 +7,7 @@ window.APP_CONFIG = {
   firebase: {
     apiKey: "AIzaSyBT8xC5fJHqknqFaYOvVNNHxv5YHYrA_uQ",
     authDomain: "performance-30b07.firebaseapp.com",
-    // ↓ Realtime Database를 만든 뒤 화면 맨 위에 보이는 주소로 바꿔 넣고 앞의 // 를 지우세요.
-    // databaseURL: "https://performance-30b07-default-rtdb.asia-southeast1.firebasedatabase.app",
+    databaseURL: "https://performance-30b07-default-rtdb.asia-southeast1.firebasedatabase.app",
     projectId: "performance-30b07",
     storageBucket: "performance-30b07.firebasestorage.app",
     messagingSenderId: "312252188146",
