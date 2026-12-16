@@ -16,6 +16,9 @@ window.APP_CONFIG = {
 
   adminPin: "2357",
 
+  // QR 코드에 들어갈 사이트 주소
+  siteUrl: "https://huinique11-dot.github.io/performance/",
+
   title: "학급 퍼포먼스 대회",
   subtitle: "12월 30일(수) 4·5·6교시 · 연나래관",
 

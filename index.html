@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>학급 퍼포먼스 대회 심사</title>
 <script src="config.js"></script>
+<script src="qrcode.js"></script>
 <style>
   :root{
     --red:#c8432f; --red-d:#9e2f1f; --ink:#1d1f24; --sub:#6b7078; --line:#e4e6ea;
@@ -101,6 +102,44 @@
   .tier.t0 .nm{color:#ffcf4a;font-size:clamp(28px,3.4vw,56px)}
   .tier.t1 .nm{color:#ffd76a}.tier.t2 .nm{color:#d6dde6}.tier.t3 .nm{color:#e6a77a}
   @keyframes pop{from{opacity:0;transform:scale(.8) translateY(20px)}to{opacity:1;transform:none}}
+  /* A4 print */
+  body.printing{background:#e9e9e9}
+  .ptools{position:sticky;top:0;z-index:5;display:flex;gap:12px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line)}
+  .sheet{width:210mm;height:297mm;margin:10mm auto;background:#fff;padding:14mm;box-shadow:0 2px 10px rgba(0,0,0,.15);overflow:hidden;color:#111;position:relative}
+  .sheet h4{margin:5mm 0 2mm;font-size:13pt;border-left:4px solid var(--red);padding-left:3mm}
+  .ah{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid var(--red);padding-bottom:3mm;margin-bottom:4mm}
+  .at{font-size:20pt;font-weight:800}
+  .as{font-size:11pt;color:#555;margin-top:1mm}
+  .keep{border:2px solid var(--red);color:var(--red);font-weight:800;padding:2mm 4mm;border-radius:2mm;text-align:center;font-size:10pt}
+  .atb{width:100%;border-collapse:collapse;font-size:10.5pt}
+  .atb th,.atb td{border:1px solid #bbb;padding:1.5mm 2.5mm;vertical-align:middle}
+  .atb th{background:#f3f3f3}
+  .atb td.u{text-align:left;word-break:break-all;font-family:ui-monospace,Menlo,monospace;font-size:9.5pt}
+  .atb td.u span{font-family:inherit;color:#555;font-size:9pt}
+  .atb .big{font-size:16pt;color:var(--red)}
+  .jt td,.jt th{padding:1mm 2.5mm;font-size:10pt}
+  .jt td:last-child{width:22mm}
+  .al{margin:0;padding-left:6mm;font-size:10pt;line-height:1.5}
+  .sheet.cards{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;padding:0}
+  .qcard{border-right:1px dashed #999;border-bottom:1px dashed #999;padding:8mm 8mm 6mm;display:flex;flex-direction:column;align-items:center;text-align:center}
+  .qcard:nth-child(2n){border-right:0}
+  .qcard:nth-child(n+3){border-bottom:0}
+  .qh{width:100%;display:flex;justify-content:space-between;font-size:9pt;color:#fff;background:var(--red);padding:1.5mm 3mm;border-radius:1.5mm}
+  .qn{font-size:22pt;font-weight:800;margin-top:4mm}
+  .qs{font-size:10pt;color:#555;margin-top:1mm}
+  .qq{margin:4mm 0 1.5mm}
+  .qp{font-size:12pt;letter-spacing:1mm;border:1.5px solid #111;border-radius:2mm;padding:1mm 4mm;margin-bottom:3mm}
+  .qp b{font-size:16pt;letter-spacing:2mm}
+  .qo{text-align:left;font-size:9.5pt;line-height:1.45;margin:0;padding-left:5mm}
+  .qw{margin-top:2.5mm;font-size:9.5pt;font-weight:700;color:var(--red)}
+  .qb{margin-top:auto;font-size:8pt;color:#666;word-break:break-all}
+  @page{size:A4;margin:0}
+  @media print{
+    body.printing{background:#fff}
+    .ptools{display:none}
+    .sheet{margin:0;box-shadow:none;page-break-after:always;break-after:page}
+    .sheet:last-child{page-break-after:auto;break-after:auto}
+  }
   .fs{position:fixed;right:14px;bottom:14px;opacity:.3;background:#333;color:#fff;border:0;border-radius:8px;padding:8px 12px}
 </style>
 </head>
@@ -307,6 +346,14 @@ async function submitScore() {
 }
 
 function viewJudge() {
+  // QR 코드 주소(#judge/심사위원ID/PIN)로 들어오면 바로 로그인하고 주소에서 PIN을 지움
+  const hp = location.hash.slice(1).split("/");
+  if (hp.length >= 3 && S.judges) {
+    const [, qj, qp] = hp.map(decodeURIComponent);
+    history.replaceState(null, "", location.pathname + location.search + "#judge");
+    if (S.judges[qj] && String(S.judges[qj].pin) === qp) { localStorage.setItem("perf-jid", qj); ui.cid = null; ui.draft = null; }
+    else { localStorage.removeItem("perf-jid"); setTimeout(() => toast("QR 정보가 바뀌었습니다. 관리자에게 새 QR을 받아 주세요"), 0); }
+  }
   const jid = myJid();
   if (!jid || !S.judges || !S.judges[jid]) return viewJudgeLogin();
   // 관리자가 '지금 무대'를 바꾸면 그 학급으로 자동 이동
@@ -444,6 +491,9 @@ function adminJudges() {
       <button class="btn sm ghost" data-act="delj" data-jid="${j.id}">삭제</button>
     </div></div>`).join("")}
   <button class="btn ghost block" data-act="addj">+ 심사위원 추가</button>
+  <div style="height:8px"></div>
+  <a href="#print"><button class="btn red block">QR 인쇄물 (A4) 만들기</button></a>
+  <p class="muted">이름·PIN·담임 학급을 바꾸면 QR도 바뀌니 다시 인쇄해 주세요.</p>
   <h2>위험 구역</h2>
   <div class="card"><p class="muted">리허설 때 넣은 점수를 모두 지울 때 사용하세요. 학급·심사위원 정보는 남습니다.</p>
     <button class="btn ghost" data-act="wipe">점수 전체 삭제</button></div>`;
@@ -482,6 +532,64 @@ function viewPresent() {
   </div>${fsBtn}`;
 }
 
+/* ---------------- A4 인쇄물 (관리자용 1장 + 심사위원 QR 카드) ---------------- */
+const siteBase = () => CFG.siteUrl || (location.origin + location.pathname);
+function qrSvg(text, mm) {
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace("<svg ", `<svg style="width:${mm}mm;height:${mm}mm" `);
+}
+function viewPrint() {
+  if (!isAdmin()) { location.hash = "#admin"; return ""; }
+  const js = judges(), base = siteBase();
+  const judgeUrl = j => `${base}#judge/${encodeURIComponent(j.id)}/${encodeURIComponent(j.pin)}`;
+  const card = j => `<div class="qcard">
+    <div class="qh"><span>${esc(CFG.title)}</span><span>심사위원 전용</span></div>
+    <div class="qn">${esc(j.name)}</div>
+    <div class="qs">${j.homeroom ? `${esc(clsName(j.homeroom))}은(는) 심사에서 자동 제외됩니다` : "전체 학급을 심사합니다"}</div>
+    <div class="qq">${qrSvg(judgeUrl(j), 46)}</div>
+    <div class="qp">PIN <b>${esc(j.pin)}</b></div>
+    <ol class="qo">
+      <li>휴대폰 카메라로 QR을 찍으면 <b>내 채점 화면</b>이 바로 열립니다.</li>
+      <li>반이 무대에 오르면 화면이 그 반으로 자동 이동합니다.</li>
+      <li>기준별 점수 버튼을 누르고 <b>제출</b>하세요. 마감 전까지 수정할 수 있습니다.</li>
+    </ol>
+    <div class="qw">본인 전용 QR입니다. 다른 분과 공유하지 마세요.</div>
+    <div class="qb">QR이 안 될 때: ${esc(base.replace(/^https?:\/\//, ""))} → 심사위원 → 이름 선택 → 위 PIN 입력</div>
+  </div>`;
+  const pages = [];
+  for (let i = 0; i < js.length; i += 4) pages.push(js.slice(i, i + 4));
+  const crit = CRIT.map(k => `${esc(k.name)} ${k.max}`).join(" · ");
+  const adminSheet = `<section class="sheet">
+    <div class="ah"><div><div class="at">${esc(CFG.title)} 심사 안내</div><div class="as">${esc(CFG.subtitle)}</div></div><div class="keep">관리자 보관용<br>배부 금지</div></div>
+    <table class="atb">
+      <tr><th>화면</th><th>주소</th><th>QR</th></tr>
+      <tr><td><b>관리자</b><br>PIN <b class="big">${esc(CFG.adminPin)}</b></td><td class="u">${esc(base)}#admin<br><span>공연 순서 · 지금 무대 · 진행 현황 · 마감 · 결과</span></td><td>${qrSvg(base + "#admin", 22)}</td></tr>
+      <tr><td><b>발표 화면</b><br>강당 컴퓨터</td><td class="u">${esc(base)}#present<br><span>공연 중 '지금 무대' 표시, 발표 때 동상→은상→금상→대상 공개</span></td><td>${qrSvg(base + "#present", 22)}</td></tr>
+    </table>
+    <h4>심사위원 명단 · PIN</h4>
+    <table class="atb jt"><tr><th>#</th><th>심사위원</th><th>담임 학급 (심사 제외)</th><th>PIN</th><th>배부 확인</th></tr>
+      ${js.map((j, i) => `<tr><td>${i + 1}</td><td>${esc(j.name)}</td><td>${j.homeroom ? esc(clsName(j.homeroom)) : "–"}</td><td><b>${esc(j.pin)}</b></td><td></td></tr>`).join("")}
+    </table>
+    <h4>채점 방식</h4>
+    <ul class="al">
+      <li>심사기준: ${crit} (100점)</li>
+      <li>학급마다 심사위원별 총점에서 <b>최고점 1개·최저점 1개를 빼고 평균</b>을 냅니다. 동점이면 '${esc(CRIT.find(k => k.id === CFG.tieBreak)?.name || "")}' 평균이 높은 반이 앞섭니다.</li>
+      <li>시상: ${CFG.awards.map(a => `${esc(a.name)} ${a.count}팀`).join(" · ")}</li>
+    </ul>
+    <h4>당일 진행 순서</h4>
+    <ol class="al">
+      <li>시작 전: 강당 컴퓨터에서 발표 화면을 열어 전체화면으로 띄우고, 심사위원께 QR 카드를 나눠 드린 뒤 각자 스캔해 이름이 맞는지 확인합니다.</li>
+      <li>반이 무대에 오를 때마다 관리자 화면 <b>진행 → 무대</b>를 누릅니다.</li>
+      <li>마지막 반이 끝나면 진행 현황표에서 빠진 점수를 확인하고 <b>채점 마감</b>을 누릅니다.</li>
+      <li><b>결과</b> 탭에서 순위를 확인한 뒤(동점 표시 확인), <b>발표</b> 탭에서 한 단계씩 공개합니다.</li>
+    </ol>
+  </section>`;
+  const cardSheets = pages.map(p => `<section class="sheet cards">${p.map(card).join("")}</section>`).join("");
+  return `<div class="ptools"><a href="#admin"><button class="btn ghost">← 관리자</button></a>
+    <span class="muted grow">관리자용 1장 + 심사위원 카드 ${pages.length}장 (한 장에 4명, 점선을 따라 자르세요)</span>
+    <button class="btn red" data-act="print">인쇄</button></div>${adminSheet}${cardSheets}`;
+}
+
 /* ---------------- 렌더 & 이벤트 ---------------- */
 function render() {
   if (!loaded) { $app.innerHTML = `<div class="wrap"><p class="muted">불러오는 중…</p></div>`; return; }
@@ -491,7 +599,8 @@ function render() {
   const r = route();
   document.body.classList.toggle("present", r === "present");
   const y = window.scrollY;
-  $app.innerHTML = r === "judge" ? viewJudge() : r === "admin" ? viewAdmin() : r === "present" ? viewPresent() : viewHome();
+  document.body.classList.toggle("printing", r === "print");
+  $app.innerHTML = r === "judge" ? viewJudge() : r === "admin" ? viewAdmin() : r === "present" ? viewPresent() : r === "print" ? viewPrint() : viewHome();
   window.scrollTo(0, y);
 }
 
@@ -548,6 +657,7 @@ document.addEventListener("click", async e => {
       if (!confirm("모든 점수를 삭제할까요? 되돌릴 수 없습니다.")) return;
       await store.update("", { scores: null, "live/reveal": 0, "live/locked": false }); return toast("점수를 모두 지웠습니다");
     case "fs": return document.documentElement.requestFullscreen?.();
+    case "print": return window.print();
   }
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter") { if (document.getElementById("lp")) judgeLogin(); else if (document.getElementById("ap")) document.querySelector('[data-act="alogin"]').click(); } });
