@@ -654,9 +654,25 @@ function viewPrint() {
       <li><b>결과</b> 탭에서 순위를 확인한 뒤(동점 표시 확인), <b>발표</b> 탭에서 한 단계씩 공개합니다.</li>
     </ol>
   </section>`;
-  const cardSheets = pages.map(p => `<section class="sheet cards">${p.map(card).join("")}</section>`).join("");
+  // 마지막 장 빈칸에 학급 게시용(학생 제출) QR 카드
+  const subCard = `<div class="qcard">
+    <div class="qh" style="background:var(--blue)"><span>${esc(CFG.title)}</span><span>학급 게시용</span></div>
+    <div class="qn" style="font-size:19pt">우리 반 공연을 소개해 주세요</div>
+    <div class="qs">반 대표 한 명이 제출하면 심사위원 선생님 화면에 올라갑니다</div>
+    <div class="qq">${qrSvg(base + "#submit", 46)}</div>
+    <ol class="qo">
+      <li>휴대폰 카메라로 QR을 찍습니다.</li>
+      <li>학급을 고르고 <b>공연 제목·참여 인원·소개</b>를 적어 제출합니다.</li>
+      <li>고칠 내용이 있으면 다시 제출하세요. 마지막 제출본이 반영됩니다.</li>
+    </ol>
+    <div class="qw" style="color:var(--blue)">음원 파일은 12/28(월)까지 김휘영 선생님께 따로 제출!</div>
+    <div class="qb">${esc(base.replace(/^https?:\/\//, ""))}#submit</div>
+  </div>`;
+  if (!pages.length || pages.at(-1).length === 4) pages.push([]);
+  const last = pages.length - 1;
+  const cardSheets = pages.map((p, i) => `<section class="sheet cards">${p.map(card).join("")}${i === last ? subCard : ""}</section>`).join("");
   return `<div class="ptools"><a href="#admin"><button class="btn ghost">← 관리자</button></a>
-    <span class="muted grow">관리자용 1장 + 심사위원 카드 ${pages.length}장 (한 장에 4명, 점선을 따라 자르세요)</span>
+    <span class="muted grow">관리자용 1장 + 심사위원 카드 ${pages.length}장 (한 장에 4칸, 점선을 따라 자르세요 · 마지막 칸은 학급 게시용)</span>
     <button class="btn red" data-act="print">인쇄</button></div>${adminSheet}${cardSheets}`;
 }
 
