@@ -488,12 +488,13 @@ function adminClasses() {
   const pending = cl.filter(c => freshOf(c).length).length;
   return `<div class="card">
     <h3>구글폼 연결</h3>
-    <p class="muted">학생은 앱 대신 <b>구글폼</b>으로 제출합니다. 응답 스프레드시트를 <b>파일 → 공유 → 웹에 게시 → (응답 시트) · 쉼표로 구분된 값(.csv)</b>으로 게시한 주소를 넣어 주세요. 주소는 관리자만 볼 수 있는 곳에 저장됩니다.</p>
-    <label class="f">응답 시트 CSV 주소</label><input id="sheetUrl" class="inp" type="url" value="${esc(S.sheetUrl)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv">
+    <p class="muted">학생은 앱 대신 <b>구글폼</b>으로 제출합니다. 응답 스프레드시트의 <b>공유 링크</b>(링크가 있는 모든 사용자 · 뷰어)를 그대로 붙여넣거나, 웹에 CSV로 게시한 주소를 넣어 주세요. 주소는 관리자만 볼 수 있는 곳에 저장됩니다.</p>
+    <label class="f">응답 시트 주소</label><input id="sheetUrl" class="inp" type="url" value="${esc(S.sheetUrl)}" placeholder="https://docs.google.com/spreadsheets/d/…/edit?usp=sharing">
     <label class="f">구글폼 주소 (QR 인쇄물에 넣을 학생용 링크, 선택)</label><input id="formUrl" class="inp" type="url" value="${esc(S.formUrl)}" placeholder="https://forms.gle/…">
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="savesheet">주소 저장</button><button class="btn sm red" data-act="loadsheet" ${S.sheetUrl ? "" : "disabled"}>${sh.loading ? "불러오는 중…" : "시트에서 불러오기"}</button></div>
     ${sh.err ? `<div class="banner err" style="margin-top:10px">불러오지 못했습니다: ${esc(sh.err)}</div>` : ""}
     ${sh.at ? `<p class="muted" style="margin-top:8px">${esc(fmtTime(sh.at))} 불러옴 · ${esc(CFG.short)} 응답 ${sh.rows.length}건 · 반영 대기 ${pending}반${sh.unmatched.length ? ` · <b>학급을 알 수 없는 응답 ${sh.unmatched.length}건</b>` : ""}</p>` : ""}
+    ${pending ? `<div class="row" style="margin-top:8px"><button class="btn sm red" data-act="applyall">새 응답 모두 반영 (${pending}반, 반마다 가장 최근 것)</button></div>` : ""}
     ${sh.unmatched.length ? `<div class="subold">학급을 알 수 없는 응답 (학급 칸: ${sh.unmatched.slice(0, 5).map(r => `'${esc(r.clsText)}'`).join(", ")}${sh.unmatched.length > 5 ? " …" : ""})</div>` : ""}
   </div>` + cl.map((c, i) => {
     const rs = rowsOf(c.id).slice().reverse(), fresh = freshOf(c), freshKeys = new Set(fresh.map(r => r.key));
@@ -502,6 +503,7 @@ function adminClasses() {
       ${rs.slice(0, 5).map(r => `<div class="subitem">
         <div class="muted">${esc(r.by || "")}${r.ts ? " · " + esc(r.ts) : ""} ${r.key === c.appliedKey ? "<b>반영됨</b>" : freshKeys.has(r.key) ? "<b>새</b>" : ""}</div>
         <b>제목</b> ${esc(r.title || "-")}<br><b>참여</b> ${esc(r.members || "-")}명<br><b>소개</b> <span style="white-space:pre-wrap">${esc(r.desc || "-")}</span>
+        ${r.note ? `<br><b>방송부 요청</b> <span class="muted">(심사 화면에는 안 나감)</span> <span style="white-space:pre-wrap">${esc(r.note)}</span>` : ""}
         ${r.key === c.appliedKey ? "" : `<div class="row" style="margin-top:6px"><button class="btn sm red" data-act="applyrow" data-cid="${esc(c.id)}" data-k="${esc(r.key)}">이걸로 반영</button></div>`}
       </div>`).join("")}
       ${rs.length > 5 ? `<div class="muted">외 ${rs.length - 5}건 (오래된 것)</div>` : ""}
@@ -625,7 +627,7 @@ function parseSheet(text) {
   const H = all[0].map(h => h.replace(/\s+/g, ""));
   const used = new Set();
   const col = (...kw) => { const i = H.findIndex((h, k) => !used.has(k) && kw.some(w => h.includes(w))); if (i >= 0) used.add(i); return i; };
-  const ci = { contest: col("대회"), ts: col("타임스탬프", "Timestamp", "timestamp"), desc: col("소개", "설명"), members: col("인원"),
+  const ci = { contest: col("대회"), ts: col("타임스탬프", "Timestamp", "timestamp"), note: col("방송", "부탁", "음원", "요청"), desc: col("소개", "설명"), members: col("인원"),
     title: col("제목", "곡"), by: col("제출", "작성", "대표", "이름"), cls: col("학급", "반") };
   if (ci.cls < 0) throw new Error("'학급' 질문(열)을 찾지 못했습니다. 구글폼 질문 이름에 '학급'을 넣어 주세요.");
   const get = (r, k) => ci[k] >= 0 ? String(r[ci[k]] ?? "").trim() : "";
@@ -633,7 +635,7 @@ function parseSheet(text) {
   for (const r of all.slice(1)) {
     if (ci.contest >= 0 && !get(r, "contest").includes(CFG.short)) continue; // 한 폼으로 두 대회를 받을 때
     const row = { ts: get(r, "ts").slice(0, 40), clsText: get(r, "cls").slice(0, 30), title: get(r, "title").slice(0, 60),
-      members: get(r, "members").replace(/\D/g, "").slice(0, 3), desc: get(r, "desc").slice(0, 300), by: get(r, "by").slice(0, 20) };
+      members: get(r, "members").replace(/\D/g, "").slice(0, 3), desc: get(r, "desc").slice(0, 300), by: get(r, "by").slice(0, 20), note: get(r, "note").slice(0, 300) };
     row.cid = matchClass(row.clsText);
     row.key = hashKey([row.ts, row.clsText, row.title, row.desc, row.by].join("\u0001"));
     (row.cid ? rows : unmatched).push(row);
@@ -645,13 +647,13 @@ async function loadSheet() {
   ui.sheet = { ...ui.sheet, loading: true, err: "" }; render(true);
   try {
     const res = await fetch(S.sheetUrl, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!res.ok) throw new Error(`시트 주소 응답 오류 (${res.status}). '웹에 게시'가 되어 있는지 확인해 주세요.`);
+    if (!res.ok) throw new Error(`시트 주소 응답 오류 (${res.status}). 시트 공유가 '링크가 있는 모든 사용자'로 되어 있는지 확인해 주세요.`);
     const text = await res.text();
     if (text.length > 3000000) throw new Error("시트가 너무 큽니다.");
     if (/^\s*</.test(text)) throw new Error("CSV 형식이 아닙니다. 웹에 게시할 때 '쉼표로 구분된 값(.csv)'을 골라 주세요.");
     ui.sheet = { ...parseSheet(text), loading: false, err: "", at: Date.now() };
   } catch (e) {
-    ui.sheet = { rows: [], unmatched: [], loading: false, err: e.message === "Failed to fetch" ? "주소에 연결할 수 없습니다. 주소와 '웹에 게시' 상태를 확인해 주세요." : e.message, at: 0 };
+    ui.sheet = { rows: [], unmatched: [], loading: false, err: e.message === "Failed to fetch" ? "주소에 연결할 수 없습니다. 시트 공유가 '링크가 있는 모든 사용자'로 되어 있는지 확인해 주세요." : e.message, at: 0 };
   }
   render(true);
 }
@@ -799,9 +801,12 @@ document.addEventListener("click", async e => {
       document.activeElement?.blur(); return render(true);
     }
     case "savesheet": {
-      const su = val("sheetUrl"), fu = val("formUrl");
+      const fu = val("formUrl"); let su = val("sheetUrl");
+      // 공유 링크(…/d/<ID>/edit)는 CSV 내보내기 주소로 바꾼다. 웹에 게시한 주소(/d/e/…)는 그대로 쓴다
+      const sm = su.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/);
+      if (sm && !/\/gviz\//.test(su)) { const gid = (su.match(/[#&?]gid=(\d+)/) || [])[1]; su = `https://docs.google.com/spreadsheets/d/${sm[1]}/gviz/tq?tqx=out:csv${gid ? "&gid=" + gid : ""}`; }
       if (su && !/^https:\/\/docs\.google\.com\/spreadsheets\//.test(su)) return toast("응답 시트 주소는 https://docs.google.com/spreadsheets/ 로 시작해야 합니다", 3000);
-      if (su && !/output=csv/.test(su)) toast("주소에 output=csv 가 없습니다. 웹에 게시할 때 CSV 형식을 골랐는지 확인해 주세요.", 3500);
+      if (su && !/output=csv|out:csv/.test(su)) toast("주소에 output=csv 가 없습니다. 웹에 게시할 때 CSV 형식을 골랐는지 확인해 주세요.", 3500);
       if (fu && !/^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)/.test(fu)) return toast("구글폼 주소는 https://forms.gle/ 또는 https://docs.google.com/forms/ 로 시작해야 합니다", 3000);
       await adm(() => U({ "secret/sheet": su || null, "secret/form": fu || null }), "저장했습니다");
       document.activeElement?.blur(); S.sheetUrl = su; ui.sheet = { rows: [], unmatched: [], at: 0 }; render(true);
@@ -811,6 +816,16 @@ document.addEventListener("click", async e => {
     case "applyrow": {
       const r = ui.sheet.rows.find(x => x.key === b.dataset.k && x.cid === cid); if (!r) return;
       return adm(() => U({ [`pub/classes/${cid}/title`]: r.title, [`pub/classes/${cid}/members`]: r.members, [`pub/classes/${cid}/desc`]: r.desc, [`pub/classes/${cid}/appliedKey`]: r.key }), `${clsName(cid)}에 반영했습니다`);
+    }
+    case "applyall": {
+      const upd = {}; let n = 0;
+      classes().forEach(c => {
+        const rs = ui.sheet.rows.filter(x => x.cid === c.id), k = rs.findIndex(x => x.key === c.appliedKey);
+        if (rs.length - 1 > k) { const r = rs.at(-1); n++;
+          Object.assign(upd, { [`pub/classes/${c.id}/title`]: r.title, [`pub/classes/${c.id}/members`]: r.members, [`pub/classes/${c.id}/desc`]: r.desc, [`pub/classes/${c.id}/appliedKey`]: r.key }); }
+      });
+      if (!n || !confirm(`${n}개 반의 학급 정보를 구글폼 최신 응답으로 바꿀까요?`)) return;
+      return adm(() => U(upd), `${n}개 반에 반영했습니다`);
     }
     case "ackrow": {
       const rs = ui.sheet.rows.filter(x => x.cid === cid); if (!rs.length) return;
