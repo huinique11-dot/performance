@@ -325,7 +325,7 @@ function viewJudgeScore(jid, cid) {
     </div>
     ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : saved ? `<div class="banner">이미 제출한 점수입니다. 바꾸려면 버튼을 다시 고른 뒤 <b>수정 제출</b>을 누르세요.</div>` : ""}
     ${CRIT.map(k => {
-      const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v);
+      const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v); btns.reverse(); // 만점부터
       return `<div class="crit"><div class="hd"><b>${esc(k.name)}</b><span class="muted">${k.max}점</span><span class="val">${d[k.id] ?? "–"}</span></div>
         <div class="muted" style="margin-top:4px">${esc(k.desc)}</div>
         <div class="grid">${btns.map(v => `<button class="sb ${d[k.id] === v ? "on" : ""}" data-act="pick" data-k="${k.id}" data-v="${v}" ${locked ? "disabled" : ""}>${v}</button>`).join("")}</div></div>`;
