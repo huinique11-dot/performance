@@ -49,6 +49,7 @@ window.APP_CONFIG = {
       title: "학급 영상대회",
       subtitle: "12월 31일(목) 3·4교시 · 연나래관 · '중3은 아름다워!'",
       short: "영상",
+      googleForm: false, // 영상대회는 구글폼 없이 관리자가 학급 정보를 직접 입력
       color: "#2453a6", colorDark: "#1a3d7c", colorSoft: "#e1e8f5",
       nowLabel: "지금 상영", actLabel: "상영",
       judgeHint: "반 영상이 상영되면 화면이 그 반으로 자동 이동합니다.",

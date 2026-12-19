@@ -298,10 +298,11 @@ function viewJudgeList(jid) {
     ${j.homeroom ? `<div class="muted">담임 학급(${esc(clsName(j.homeroom))})은 심사에서 제외됩니다.</div>` : ""}
     ${cl.map((c, i) => {
       const mine = c.id === j.homeroom, sc = myScore(c.id), isLive = L.current === c.id;
-      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${head ? esc(sc.total) + "점 · " : ""}완료 · 수정 가능</span>` : `<span class="chip">미채점</span>`;
+      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${esc(sc.total)}점${L.locked ? "" : " · 수정 가능"}</span>` : `<span class="chip">미채점</span>`;
       return `<button class="cls ${isLive ? "live" : ""} ${mine ? "off" : ""}" data-act="open" data-cid="${esc(c.id)}" ${mine ? "disabled" : ""}>
         <div class="no">${i + 1}</div>
-        <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div><div class="d">${esc(c.title || "")}</div></div>
+        <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div><div class="d">${esc(c.title || "")}</div>
+          ${sc && !mine ? `<div class="d myS">${CRIT.map(k => `${esc(k.name)} <b>${esc(sc.s?.[k.id] ?? "-")}</b>`).join(" · ")}</div>` : ""}</div>
         ${st}</button>`;
     }).join("")}
     <p class="muted" style="margin-top:24px">이 휴대폰은 ${esc(j.name)} 선생님 전용으로 연결되어 있습니다.</p>
@@ -323,7 +324,7 @@ function viewJudgeScore(jid, cid) {
       ${c.members ? `<div class="muted" style="margin-top:4px">참여 ${esc(c.members)}명</div>` : ""}
       ${c.desc ? `<p>${esc(c.desc)}</p>` : ""}
     </div>
-    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : saved ? `<div class="banner">이미 제출한 점수입니다. 바꾸려면 버튼을 다시 고른 뒤 <b>수정 제출</b>을 누르세요.</div>` : ""}
+    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : saved ? `<div class="banner">내가 제출한 점수: ${CRIT.map(k => `${esc(k.name)} <b>${esc(saved.s?.[k.id] ?? "-")}</b>`).join(" · ")} · 합계 <b>${esc(saved.total)}</b><br>바꾸려면 버튼을 다시 고른 뒤 <b>수정 제출</b>을 누르세요.</div>` : ""}
     ${CRIT.map(k => {
       const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v); btns.reverse(); // 만점부터
       return `<div class="crit"><div class="hd"><b>${esc(k.name)}</b><span class="muted">${k.max}점</span><span class="val">${d[k.id] ?? "–"}</span></div>
@@ -332,8 +333,7 @@ function viewJudgeScore(jid, cid) {
     }).join("")}
   </div>
   <div class="sticky"><div class="in">
-    ${isHead() ? `<div><div class="muted">합계 / ${MAXSUM}</div><div class="total">${complete ? total : "–"}</div></div>`
-      : `<div><div class="muted">선택</div><div class="total">${CRIT.filter(k => d[k.id] !== undefined).length}/${CRIT.length}</div></div>`}
+    <div><div class="muted">내 합계 / ${MAXSUM}</div><div class="total">${complete ? total : "–"}</div></div>
     <div class="grow"></div>
     ${saved ? `<span class="chip ok">제출됨</span>` : ""}
     <button class="btn red" data-act="submit" ${!complete || locked ? "disabled" : ""}>${saved ? "수정 제출" : "제출"}</button>
@@ -350,7 +350,7 @@ async function submitScore() {
     toast(live().locked ? "채점이 마감되어 제출하지 못했습니다." : "제출하지 못했습니다. 로그인 상태를 확인합니다.", 3000);
     ui.draft = null; ui.cid = null; startJudge(jid, true); return render(true);
   }
-  toast(isHead() ? `${clsName(cid)} ${total}점 제출 완료` : `${clsName(cid)} 제출 완료`);
+  toast(`${clsName(cid)} ${total}점 제출 완료`);
   ui.cid = null; ui.draft = null; render(true);
 }
 function viewJudge() {
@@ -362,7 +362,7 @@ function viewJudge() {
   ui.lastCurrent = cur;
   if (ui.cid && cls(ui.cid)) return viewJudgeScore(jid, ui.cid);
   if (ui.headView && isHead()) return topbar(`합계 보기 · ${jdg(jid).name}`, `<button class="btn sm ghost" data-act="headview">목록</button>`)
-    + `<div class="wrap">${banners()}<p class="muted">부장 선생님 휴대폰에서만 보이는 화면입니다. 다른 심사위원에게는 합계가 보이지 않습니다.</p>${adminResult(true)}</div>`;
+    + `<div class="wrap">${banners()}<p class="muted">부장 선생님 휴대폰에서만 보이는 화면입니다. 다른 심사위원은 자기가 준 점수만 볼 수 있습니다.</p>${adminResult(true)}</div>`;
   return viewJudgeList(jid);
 }
 
@@ -486,7 +486,7 @@ function adminClasses() {
   const rowsOf = cid => sh.rows.filter(r => r.cid === cid);
   const freshOf = c => { const rs = rowsOf(c.id), k = rs.findIndex(r => r.key === c.appliedKey); return rs.slice(k + 1); };
   const pending = cl.filter(c => freshOf(c).length).length;
-  return `<div class="card">
+  return (CFG.googleForm === false ? `<p class="muted">학급 정보는 아래에서 직접 입력합니다.</p><div class="card" style="display:none">` : `<div class="card">`) + `
     <h3>구글폼 연결</h3>
     <p class="muted">학생은 앱 대신 <b>구글폼</b>으로 제출합니다. 응답 스프레드시트의 <b>공유 링크</b>(링크가 있는 모든 사용자 · 뷰어)를 그대로 붙여넣거나, 웹에 CSV로 게시한 주소를 넣어 주세요. 주소는 관리자만 볼 수 있는 곳에 저장됩니다.</p>
     <label class="f">응답 시트 주소</label><input id="sheetUrl" class="inp" type="url" value="${esc(S.sheetUrl)}" placeholder="https://docs.google.com/spreadsheets/d/…/edit?usp=sharing">
@@ -643,7 +643,7 @@ function parseSheet(text) {
   return { rows, unmatched };
 }
 async function loadSheet() {
-  if (!S.sheetUrl) return;
+  if (!S.sheetUrl || CFG.googleForm === false) return;
   ui.sheet = { ...ui.sheet, loading: true, err: "" }; render(true);
   try {
     const res = await fetch(S.sheetUrl, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
@@ -728,7 +728,7 @@ function viewPrint() {
   const last = pages.length - 1;
   const cardSheets = pages.map((p, i) => `<section class="sheet cards">${p.map(card).join("")}${i === last ? subCard : ""}</section>`).join("");
   return `<div class="ptools"><a href="#${CONTEST}/admin"><button class="btn ghost">← 관리자</button></a>
-    <span class="muted grow">관리자용 1장 + 심사위원 카드 ${pages.length}장 (한 장에 4칸, 점선을 따라 자르세요${subCard ? " · 마지막 칸은 학급 게시용 구글폼 QR" : " · 구글폼 주소를 저장하면 학급 게시용 QR도 들어갑니다"})</span>
+    <span class="muted grow">관리자용 1장 + 심사위원 카드 ${pages.length}장 (한 장에 4칸, 점선을 따라 자르세요${subCard ? " · 마지막 칸은 학급 게시용 구글폼 QR" : CFG.googleForm === false ? "" : " · 구글폼 주소를 저장하면 학급 게시용 QR도 들어갑니다"})</span>
     <button class="btn red" data-act="print">인쇄</button></div>${adminSheet}${cardSheets}`;
 }
 
