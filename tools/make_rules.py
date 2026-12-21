@@ -69,12 +69,15 @@ def contest_rules(c):
                 ".validate": "newData.isString()",
             },
         },
+        # 점수 값은 제출한 심사위원(그 카드가 연결된 휴대폰)만 쓰고 고칠 수 있다.
+        # 관리자도 점수를 바꿀 수는 없고 지우기(리허설 초기화, 심사위원 삭제)만 할 수 있다.
         "scores": {
-            ".read": f"{ADMIN} || {HEAD}", ".write": ADMIN,
+            ".read": f"{ADMIN} || {HEAD}", ".write": f"{ADMIN} && !newData.exists()",
             "$jid": {
                 ".read": JUDGE,
+                ".write": f"{ADMIN} && !newData.exists()",
                 "$cid": {
-                    ".write": (f"{JUDGE} && root.child('{c}/pub/live/locked').val() !== true"
+                    ".write": (f"({ADMIN} && !newData.exists()) || {JUDGE} && root.child('{c}/pub/live/locked').val() !== true"
                                f" && root.child('{c}/pub/classes').child($cid).exists()"
                                f" && root.child('{c}/pub/judges').child($jid).child('homeroom').val() !== $cid"),
                     ".validate": ("newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid"
