@@ -9,6 +9,11 @@
         "adminSet": {
           ".write": "auth != null && !data.exists()",
           ".validate": "newData.isBoolean()"
+        },
+        "penalty": {
+          "$cid": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30 && newData.val() % 1 === 0"
+          }
         }
       },
       "secret": {
@@ -103,6 +108,11 @@
         "adminSet": {
           ".write": "auth != null && !data.exists()",
           ".validate": "newData.isBoolean()"
+        },
+        "penalty": {
+          "$cid": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30 && newData.val() % 1 === 0"
+          }
         }
       },
       "secret": {

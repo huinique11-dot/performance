@@ -84,6 +84,9 @@ const live = () => pub().live || {};
 const cls = cid => (pub().classes || {})[cid];
 const jdg = jid => (pub().judges || {})[jid];
 const clsName = cid => cls(cid)?.name || cid;
+// 시간 초과 감점: 관리자가 학급마다 초과한 분을 넣으면 1분당 PER_MIN점을 최종 점수에서 뺀다
+const PER_MIN = CFG.overtimePerMin ?? 1;
+const overMin = cid => Math.max(0, +((pub().penalty || {})[cid]) || 0);
 const scoreOf = (cid, jid) => S.scores?.[jid]?.[cid] || null;   // 관리자 화면용
 const myScore = cid => S.my?.[cid] || null;                        // 심사위원 화면용
 const isHead = () => !!(isJudge && myJid && jdg(myJid)?.head);       // 합계 보기 권한(부장)
@@ -232,14 +235,16 @@ function compute() {
     const avg = used.length ? used.reduce((a, x) => a + x.total, 0) / used.length : null;
     const tb = used.length ? used.reduce((a, x) => a + (+x.s[CFG.tieBreak] || 0), 0) / used.length : 0;
     const expected = judges().filter(j => j.homeroom !== c.id).length;
-    return { c, list, excl, avg, tb, n: list.length, expected, minJ: sorted[0]?.jid, maxJ: sorted.at(-1)?.jid };
+    const over = overMin(c.id), pen = over * PER_MIN;
+    const fin = avg === null ? null : avg - pen;
+    return { c, list, excl, avg, tb, over, pen, fin, n: list.length, expected, minJ: sorted[0]?.jid, maxJ: sorted.at(-1)?.jid };
   });
   const r2 = x => Math.round(x * 1000) / 1000;
-  const ranked = rows.filter(r => r.avg !== null).sort((a, b) => r2(b.avg) - r2(a.avg) || r2(b.tb) - r2(a.tb));
+  const ranked = rows.filter(r => r.avg !== null).sort((a, b) => r2(b.fin) - r2(a.fin) || r2(b.tb) - r2(a.tb));
   ranked.forEach((r, i) => {
     r.rank = i + 1;
     const p = ranked[i - 1];
-    if (p && r2(p.avg) === r2(r.avg) && r2(p.tb) === r2(r.tb)) { r.rank = p.rank; r.tie = p.tie = true; }
+    if (p && r2(p.fin) === r2(r.fin) && r2(p.tb) === r2(r.tb)) { r.rank = p.rank; r.tie = p.tie = true; }
   });
   let idx = 0;
   CFG.awards.forEach((a, ai) => { for (let k = 0; k < a.count && idx < ranked.length; k++, idx++) { ranked[idx].award = a.name; ranked[idx].ai = ai; } });
@@ -413,6 +418,13 @@ function adminLive() {
         <button class="btn sm ${isLive ? "ghost" : "red"}" data-act="cur" data-cid="${esc(c.id)}">${isLive ? "해제" : esc(CFG.actLabel)}</button>
       </div></div>`;
   }).join("")}
+  <h2>시간 초과 감점</h2>
+  <p class="muted">정해진 시간을 넘긴 만큼 <b>1분마다 ${PER_MIN}점</b>을 최종 점수에서 뺍니다. 1분이 안 되게 넘긴 경우는 감점하지 않으려면 0으로 두세요. 심사위원 화면에는 보이지 않습니다.</p>
+  <div class="card">${cl.map(c => { const m = overMin(c.id); return `<div class="row" style="padding:6px 0;border-bottom:1px dashed var(--line)">
+    <b class="grow">${esc(c.name)}</b>
+    <button class="btn sm ghost" data-act="over" data-cid="${esc(c.id)}" data-d="-1" ${m <= 0 ? "disabled" : ""}>−</button>
+    <span style="min-width:92px;text-align:center">${m ? `<b>${m}분 초과</b><br><span style="color:var(--red)">−${m * PER_MIN}점</span>` : `<span class="muted">초과 없음</span>`}</span>
+    <button class="btn sm ghost" data-act="over" data-cid="${esc(c.id)}" data-d="1" ${m >= 30 ? "disabled" : ""}>+</button></div>`; }).join("")}</div>
   <h2>심사위원별 진행 현황</h2>
   <div class="scroll"><table><tr><th class="l">심사위원</th>${cl.map(c => `<th>${esc(String(c.name).replace(/^\d+학년\s*/, ""))}</th>`).join("")}<th>완료</th><th>휴대폰</th></tr>
   ${js.map(j => {
@@ -431,28 +443,31 @@ function adminResult(readOnly) {
   const ties = ranked.some(r => r.tie);
   const rowHtml = r => {
     const open = ui.openRow === r.c.id;
-    const detail = open ? `<tr><td colspan="7" class="l" style="background:#fafafa">
+    const detail = open ? `<tr><td colspan="9" class="l" style="background:#fafafa">
       ${r.list.length ? [...r.list].sort((a, b) => b.total - a.total).map(x => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="row"><b class="grow ${r.excl.has(x.jid) ? "x" : ""}">${esc(x.name)}</b>${r.excl.has(x.jid) ? `<span class="chip no">${x.jid === r.maxJ ? "최고" : "최저"} 제외</span>` : ""}<b class="${r.excl.has(x.jid) ? "x" : ""}" style="min-width:40px;text-align:right">${esc(x.total)}</b></div>
         <div class="muted">${CRIT.map(k => `${esc(k.name)} ${esc(x.s[k.id] ?? "-")}`).join(" · ")}</div></div>`).join("") : "점수 없음"}
       ${r.n < 3 && r.n > 0 ? `<div class="muted">심사위원이 3명 미만이라 최고·최저점을 빼지 않았습니다.</div>` : ""}
       </td></tr>` : "";
     return `<tr data-act="row" data-cid="${esc(r.c.id)}" style="cursor:pointer">
       <td><b>${r.rank ?? "-"}</b>${r.tie ? `<br><span class="chip warn">동점</span>` : ""}</td>
-      <td class="l"><b>${esc(r.c.name)}</b></td>
+      <td class="l" style="white-space:nowrap"><b>${esc(String(r.c.name).replace(/^\d+학년\s*/, ""))}</b></td>
       <td>${r.n}/${r.expected}</td>
       <td>${r.avg === null ? "-" : r.avg.toFixed(2)}</td>
+      <td style="white-space:nowrap">${r.pen ? `<b style="color:var(--red)">−${esc(r.pen)}</b><br><span class="muted">${esc(r.over)}분</span>` : `<span class="muted">-</span>`}</td>
+      <td><b>${r.fin === null ? "-" : r.fin.toFixed(2)}</b></td>
       <td class="muted">${r.avg === null ? "-" : r.tb.toFixed(2)}</td>
-      <td class="award ${r.ai !== undefined ? "a" + r.ai : ""}">${esc(r.award || "")}</td>
+      <td class="award ${r.ai !== undefined ? "a" + r.ai : ""}" style="white-space:nowrap">${esc(r.award || "")}</td>
       <td>${open ? "▲" : "▼"}</td></tr>${detail}`;
   };
   const tbName = CRIT.find(k => k.id === CFG.tieBreak)?.name || "";
   const missing = ranked.concat(unranked).filter(r => r.n < r.expected);
   return `
   <p class="muted">심사위원별 총점에서 최고점 1개와 최저점 1개를 빼고 평균을 냅니다. 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
+  <p class="muted">평균 = 최고·최저 제외 평균. 시간을 넘긴 학급은 <b>1분마다 ${PER_MIN}점</b>을 빼서(진행 탭에서 입력) <b>최종</b> 점수로 순위를 정합니다. 동점 기준 = '${esc(tbName)}' 평균.</p>
   ${missing.length ? `<div class="banner">아직 채점이 덜 된 학급: ${missing.map(r => `${esc(r.c.name)}(${r.n}/${r.expected})`).join(", ")}</div>` : ""}
   ${ties ? `<div class="banner">완전 동점인 학급이 있습니다. 시상 경계라면 심사위원 협의로 정해 주세요.</div>` : ""}
   <div class="scroll"><table>
-    <tr><th>순위</th><th class="l">학급</th><th>심사</th><th>평균<br>(최고·최저 제외)</th><th>${esc(tbName)}<br>평균</th><th>시상</th><th></th></tr>
+    <tr><th>순위</th><th class="l">학급</th><th>심사</th><th>평균</th><th>감점</th><th>최종</th><th>동점<br>기준</th><th>시상</th><th></th></tr>
     ${ranked.map(rowHtml).join("")}${unranked.map(rowHtml).join("")}
   </table></div>
   ${readOnly ? "" : `<div style="height:12px"></div>
@@ -786,8 +801,12 @@ document.addEventListener("click", async e => {
     case "row": ui.openRow = ui.openRow === cid ? null : cid; return render(true);
     case "rev": return publishResults((live().reveal || 0) + +b.dataset.d);
     case "rev0": return publishResults(0);
+    case "over": {
+      const m = Math.min(30, Math.max(0, overMin(cid) + (+b.dataset.d)));
+      return adm(() => W(`pub/penalty/${cid}`, m || null), m ? `${clsName(cid)}: ${m}분 초과, −${m * PER_MIN}점` : `${clsName(cid)}: 감점 없음`);
+    }
     case "backup": {
-      const data = { contest: CONTEST, exportedAt: new Date().toISOString(), pub: S.pub, scores: S.scores, result: compute().ranked.map(r => ({ rank: r.rank, class: r.c.name, avg: r.avg, award: r.award || "" })) };
+      const data = { contest: CONTEST, exportedAt: new Date().toISOString(), pub: S.pub, scores: S.scores, result: compute().ranked.map(r => ({ rank: r.rank, class: r.c.name, avg: r.avg, overMin: r.over, penalty: r.pen, final: r.fin, award: r.award || "" })) };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob), link = document.createElement("a");
       link.href = url; link.download = `${CONTEST}-result-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.json`;

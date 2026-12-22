@@ -38,6 +38,7 @@ window.APP_CONFIG = {
         { id: "c3", name: "창의성·표현력", max: 30, min: 21, step: 1, desc: "아이디어·구성, 표정·에너지·무대 매너, 의상·소품 연출" }
       ],
       tieBreak: "c2",
+      overtimePerMin: 1, // 시간 초과 1분마다 감점
       awards: [
         { name: "대상", count: 1, prize: "20만 원" },
         { name: "금상", count: 1, prize: "15만 원" },
@@ -64,6 +65,7 @@ window.APP_CONFIG = {
         { id: "c4", name: "참여도", max: 20, min: 11, step: 1, desc: "반 학생들이 많이 등장하는지, 다양한 학생이 결과물에 보이는지" }
       ],
       tieBreak: "c1",
+      overtimePerMin: 1,
       awards: [
         { name: "최우수상", count: 1, prize: "10만 원" },
         { name: "우수상", count: 1, prize: "7만 원" },

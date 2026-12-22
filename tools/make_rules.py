@@ -32,6 +32,8 @@ def contest_rules(c):
         "pub": {
             ".read": True, ".write": ADMIN,
             "adminSet": {".write": "auth != null && !data.exists()", ".validate": "newData.isBoolean()"},
+            # 시간 초과 감점(분): 0~30 정수
+            "penalty": {"$cid": {".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30 && newData.val() % 1 === 0"}},
         },
         "secret": {
             ".read": ADMIN, ".write": ADMIN,
