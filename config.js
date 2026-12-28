@@ -43,7 +43,7 @@ window.APP_CONFIG = {
         { name: "대상", count: 1, prize: "20만 원" },
         { name: "금상", count: 1, prize: "15만 원" },
         { name: "은상", count: 1, prize: "13만 원" },
-        { name: "동상", count: 6, prize: "각 10만 원" }
+        { name: "동상", count: 6, prize: "각 10만 원", present: false } // 발표 화면에는 올리지 않음
       ]
     },
     video: {

@@ -258,13 +258,16 @@ function compute() {
   CFG.awards.forEach((a, ai) => { for (let k = 0; k < a.count && idx < ranked.length; k++, idx++) { ranked[idx].award = a.name; ranked[idx].ai = ai; } });
   return { ranked, unranked: rows.filter(r => r.avg === null) };
 }
+// 발표 화면에서 공개하는 상 (config 의 present: false 인 상은 발표 화면에 올리지 않음). 낮은 상부터 공개
+const REVEAL = CFG.awards.map((a, ai) => ai).filter(ai => CFG.awards[ai].present !== false).reverse();
 function publishResults(step) {
-  const n = CFG.awards.length;
+  const n = REVEAL.length;
   step = Math.max(0, Math.min(n, step));
+  const shown = new Set(REVEAL.slice(0, step));
   const { ranked } = compute();
   const tiers = CFG.awards.map((a, ai) => ({ name: a.name, prize: a.prize || "", ai,
     classes: ranked.filter(r => r.ai === ai).map(r => ({ name: r.c.name, title: r.c.title || "" })) }))
-    .filter(t => t.ai >= n - step);
+    .filter(t => shown.has(t.ai));
   return adm(() => U({ "pub/live/reveal": step, "pub/results": step ? { tiers } : null }));
 }
 
@@ -483,12 +486,14 @@ function adminResult(readOnly) {
 }
 
 function adminPresent() {
-  const step = live().reveal || 0, n = CFG.awards.length;
-  const order = [...CFG.awards].reverse();
+  const step = live().reveal || 0, n = REVEAL.length;
+  const order = REVEAL.map(ai => CFG.awards[ai]);
+  const hidden = CFG.awards.filter(a => a.present === false);
   const label = step === 0 ? `공개 전 (${CFG.nowLabel} 표시)` : `${order.slice(0, step).map(a => a.name).join(" → ")} 공개됨`;
   return `<div class="card">
     <h3>수상 발표 진행</h3>
     <p class="muted">강당 컴퓨터에서 <b>발표 화면</b>을 열어 두고 여기서 한 단계씩 공개하세요. 공개 순서: ${order.map(a => esc(a.name)).join(" → ")}<br>발표 화면에는 공개한 상의 학급 이름만 전달되고, 점수는 전달되지 않습니다.</p>
+    ${hidden.length ? `<p class="muted">${hidden.map(a => esc(a.name)).join(", ")}은(는) 발표 화면에 올리지 않습니다 (결과 탭에서 학급 확인).</p>` : ""}
     <p><b>현재:</b> ${esc(label)}</p>
     <div class="row">
       <button class="btn ghost" data-act="rev" data-d="-1" ${step <= 0 ? "disabled" : ""}>이전</button>
@@ -652,7 +657,7 @@ function viewPresent() {
     </div>${fsBtn}`;
   }
   return `<div class="pres"><div class="ttl">${esc(CFG.title)} 결과</div>
-    <div class="stage">${tiers.sort((a, b) => a.ai - b.ai).map(t => `<div class="tier t${+t.ai} ${(t.classes ? Object.values(t.classes) : []).length > 3 || CFG.awards.length < 4 ? "wide" : ""}"><div class="nm">${esc(t.name)}${t.prize ? ` <span style="opacity:.6;font-size:.6em">${esc(t.prize)}</span>` : ""}</div>
+    <div class="stage">${tiers.sort((a, b) => a.ai - b.ai).map(t => `<div class="tier t${+t.ai} ${(t.classes ? Object.values(t.classes) : []).length > 3 || REVEAL.length < 4 ? "wide" : ""}"><div class="nm">${esc(t.name)}${t.prize ? ` <span style="opacity:.6;font-size:.6em">${esc(t.prize)}</span>` : ""}</div>
       <div class="cs">${(t.classes ? Object.values(t.classes) : []).map(r => `<div class="c">${esc(r.name)}${r.title ? `<small>${esc(r.title)}</small>` : ""}</div>`).join("") || `<div class="c">-</div>`}</div></div>`).join("")}</div>
   </div>${fsBtn}`;
 }
