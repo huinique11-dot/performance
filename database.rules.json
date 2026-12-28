@@ -6,6 +6,37 @@
       "pub": {
         ".read": true,
         ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val())",
+        "crit": {
+          "list": {
+            "$k": {
+              ".validate": "$k.matches(/^c[1-6]$/) && newData.hasChildren(['name', 'max', 'min', 'step'])",
+              "name": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+              },
+              "desc": {
+                ".validate": "newData.isString() && newData.val().length <= 150"
+              },
+              "max": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 100"
+              },
+              "min": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= newData.parent().child('max').val()"
+              },
+              "step": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 20"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "tie": {
+            ".validate": "newData.isString() && newData.parent().child('list').child(newData.val()).exists()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
         "adminSet": {
           ".write": "auth != null && !data.exists()",
           ".validate": "newData.isBoolean()"
@@ -81,14 +112,11 @@
           ".write": "(auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val()) && !newData.exists()",
           "$cid": {
             ".write": "((auth != null && root.child('perf/sessions').child(auth.uid).child('admin').child('key').val() === root.child('perf/secret/admin').val()) && !newData.exists()) || (auth != null && root.child('perf/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('perf/sessions').child(auth.uid).child('judge').child('key').val() === root.child('perf/secret/keys').child($jid).val() && root.child('perf/binds').child($jid).val() === auth.uid) && root.child('perf/pub/live/locked').val() !== true && root.child('perf/pub/classes').child($cid).exists() && root.child('perf/pub/judges').child($jid).child('homeroom').val() !== $cid",
-            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val()",
+            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').isNumber() && newData.child('total').val() >= 0 && newData.child('total').val() <= 600",
             "s": {
-              ".validate": "newData.child('c1').isNumber() && newData.child('c1').val() >= 0 && newData.child('c1').val() <= 40 && newData.child('c2').isNumber() && newData.child('c2').val() >= 0 && newData.child('c2').val() <= 30 && newData.child('c3').isNumber() && newData.child('c3').val() >= 0 && newData.child('c3').val() <= 30",
-              "c1": {},
-              "c2": {},
-              "c3": {},
-              "$other": {
-                ".validate": false
+              ".validate": "newData.hasChildren()",
+              "$k": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && ((!root.child('perf/pub/crit').exists() && (($k === 'c1' && newData.val() <= 40) || ($k === 'c2' && newData.val() <= 30) || ($k === 'c3' && newData.val() <= 30))) || (root.child('perf/pub/crit/list').child($k).child('max').isNumber() && newData.val() <= root.child('perf/pub/crit/list').child($k).child('max').val()))"
               }
             },
             "total": {},
@@ -105,6 +133,37 @@
       "pub": {
         ".read": true,
         ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val())",
+        "crit": {
+          "list": {
+            "$k": {
+              ".validate": "$k.matches(/^c[1-6]$/) && newData.hasChildren(['name', 'max', 'min', 'step'])",
+              "name": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+              },
+              "desc": {
+                ".validate": "newData.isString() && newData.val().length <= 150"
+              },
+              "max": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 100"
+              },
+              "min": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= newData.parent().child('max').val()"
+              },
+              "step": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 20"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "tie": {
+            ".validate": "newData.isString() && newData.parent().child('list').child(newData.val()).exists()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
         "adminSet": {
           ".write": "auth != null && !data.exists()",
           ".validate": "newData.isBoolean()"
@@ -180,15 +239,11 @@
           ".write": "(auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val()) && !newData.exists()",
           "$cid": {
             ".write": "((auth != null && root.child('video/sessions').child(auth.uid).child('admin').child('key').val() === root.child('video/secret/admin').val()) && !newData.exists()) || (auth != null && root.child('video/sessions').child(auth.uid).child('judge').child('jid').val() === $jid && root.child('video/sessions').child(auth.uid).child('judge').child('key').val() === root.child('video/secret/keys').child($jid).val() && root.child('video/binds').child($jid).val() === auth.uid) && root.child('video/pub/live/locked').val() !== true && root.child('video/pub/classes').child($cid).exists() && root.child('video/pub/judges').child($jid).child('homeroom').val() !== $cid",
-            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').val() === newData.child('s/c1').val() + newData.child('s/c2').val() + newData.child('s/c3').val() + newData.child('s/c4').val()",
+            ".validate": "newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000 && newData.child('total').isNumber() && newData.child('total').val() >= 0 && newData.child('total').val() <= 600",
             "s": {
-              ".validate": "newData.child('c1').isNumber() && newData.child('c1').val() >= 0 && newData.child('c1').val() <= 30 && newData.child('c2').isNumber() && newData.child('c2').val() >= 0 && newData.child('c2').val() <= 30 && newData.child('c3').isNumber() && newData.child('c3').val() >= 0 && newData.child('c3').val() <= 20 && newData.child('c4').isNumber() && newData.child('c4').val() >= 0 && newData.child('c4').val() <= 20",
-              "c1": {},
-              "c2": {},
-              "c3": {},
-              "c4": {},
-              "$other": {
-                ".validate": false
+              ".validate": "newData.hasChildren()",
+              "$k": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && ((!root.child('video/pub/crit').exists() && (($k === 'c1' && newData.val() <= 30) || ($k === 'c2' && newData.val() <= 30) || ($k === 'c3' && newData.val() <= 20) || ($k === 'c4' && newData.val() <= 20))) || (root.child('video/pub/crit/list').child($k).child('max').isNumber() && newData.val() <= root.child('video/pub/crit/list').child($k).child('max').val()))"
               }
             },
             "total": {},

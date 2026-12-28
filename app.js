@@ -45,8 +45,16 @@ if (!CONTEST) {
 }
 
 const CFG = G.contests[CONTEST];
-const CRIT = CFG.criteria;
-const MAXSUM = CRIT.reduce((a, c) => a + c.max, 0);
+// 심사항목: 관리자가 정한 pub/crit 를 쓰고, 없으면 config.js 기본값
+let CRIT = CFG.criteria, MAXSUM = 0, TIE = CFG.tieBreak;
+function syncCrit() {
+  const pc = (S.pub || {}).crit;
+  const list = pc && pc.list ? Object.entries(pc.list).sort(([a], [b]) => a.localeCompare(b)).map(([id, k]) => ({ id, ...k, desc: k.desc || "" })) : null;
+  CRIT = list && list.length ? list : CFG.criteria;
+  MAXSUM = CRIT.reduce((a, c) => a + (+c.max || 0), 0);
+  TIE = (pc && pc.tie && CRIT.some(k => k.id === pc.tie)) ? pc.tie : CRIT.some(k => k.id === CFG.tieBreak) ? CFG.tieBreak : CRIT[0].id;
+}
+const tot = sc => CRIT.reduce((a, k) => a + (+(sc && sc.s || {})[k.id] || 0), 0); // 합계는 항상 현재 심사항목으로 다시 계산
 document.title = CFG.title + " 심사";
 document.documentElement.style.setProperty("--red", CFG.color);
 document.documentElement.style.setProperty("--red-d", CFG.colorDark);
@@ -106,7 +114,7 @@ try {
   fatal = "Firebase 익명 로그인에 실패했습니다. Firebase 콘솔 → Authentication → 로그인 방법에서 '익명'을 사용 설정해 주세요. (" + (e.code || e.message) + ")";
 }
 if (uid) {
-  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
+  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
   if (localStorage.getItem(LS("admin"))) startAdmin();
   if (localStorage.getItem(LS("judge"))) startJudge(localStorage.getItem(LS("judge")));
   if (H0.view === "judge" && H0.args.length >= 2) qrLogin(H0.args[0], H0.args[1]);
@@ -227,13 +235,13 @@ function compute() {
   const rows = classes().map(c => {
     const list = Object.entries(S.scores || {})
       .filter(([jid, m]) => js[jid] && js[jid].homeroom !== c.id && m && m[c.id])
-      .map(([jid, m]) => ({ jid, name: js[jid].name, total: m[c.id].total, s: m[c.id].s || {} }));
+      .map(([jid, m]) => ({ jid, name: js[jid].name, total: tot(m[c.id]), s: m[c.id].s || {} }));
     const sorted = [...list].sort((a, b) => a.total - b.total);
     const excl = new Set();
     if (sorted.length >= 3) { excl.add(sorted[0].jid); excl.add(sorted.at(-1).jid); }
     const used = list.filter(x => !excl.has(x.jid));
     const avg = used.length ? used.reduce((a, x) => a + x.total, 0) / used.length : null;
-    const tb = used.length ? used.reduce((a, x) => a + (+x.s[CFG.tieBreak] || 0), 0) / used.length : 0;
+    const tb = used.length ? used.reduce((a, x) => a + (+x.s[TIE] || 0), 0) / used.length : 0;
     const expected = judges().filter(j => j.homeroom !== c.id).length;
     const over = overMin(c.id), pen = over * PER_MIN;
     const fin = avg === null ? null : avg - pen;
@@ -303,7 +311,7 @@ function viewJudgeList(jid) {
     ${j.homeroom ? `<div class="muted">담임 학급(${esc(clsName(j.homeroom))})은 심사에서 제외됩니다.</div>` : ""}
     ${cl.map((c, i) => {
       const mine = c.id === j.homeroom, sc = myScore(c.id), isLive = L.current === c.id;
-      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${esc(sc.total)}점${L.locked ? "" : " · 수정 가능"}</span>` : `<span class="chip">미채점</span>`;
+      const st = mine ? `<span class="chip no">담임반 제외</span>` : sc ? `<span class="chip ok">${esc(tot(sc))}점${L.locked ? "" : " · 수정 가능"}</span>` : `<span class="chip">미채점</span>`;
       return `<button class="cls ${isLive ? "live" : ""} ${mine ? "off" : ""}" data-act="open" data-cid="${esc(c.id)}" ${mine ? "disabled" : ""}>
         <div class="no">${i + 1}</div>
         <div class="grow"><div class="t">${esc(c.name)} ${isLive ? `<span class="chip live">${esc(CFG.nowLabel)}</span>` : ""}</div><div class="d">${esc(c.title || "")}</div>
@@ -329,9 +337,9 @@ function viewJudgeScore(jid, cid) {
       ${c.members ? `<div class="muted" style="margin-top:4px">참여 ${esc(c.members)}명</div>` : ""}
       ${c.desc ? `<p>${esc(c.desc)}</p>` : ""}
     </div>
-    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : saved ? `<div class="banner">내가 제출한 점수: ${CRIT.map(k => `${esc(k.name)} <b>${esc(saved.s?.[k.id] ?? "-")}</b>`).join(" · ")} · 합계 <b>${esc(saved.total)}</b><br>바꾸려면 버튼을 다시 고른 뒤 <b>수정 제출</b>을 누르세요.</div>` : ""}
+    ${locked ? `<div class="banner">채점이 마감되어 수정할 수 없습니다.</div>` : saved ? `<div class="banner">내가 제출한 점수: ${CRIT.map(k => `${esc(k.name)} <b>${esc(saved.s?.[k.id] ?? "-")}</b>`).join(" · ")} · 합계 <b>${esc(tot(saved))}</b><br>바꾸려면 버튼을 다시 고른 뒤 <b>수정 제출</b>을 누르세요.</div>` : ""}
     ${CRIT.map(k => {
-      const btns = []; for (let v = k.min; v <= k.max; v += k.step) btns.push(v); btns.reverse(); // 만점부터
+      const btns = []; for (let v = +k.max; v >= +k.min && btns.length < 60; v -= Math.max(1, +k.step || 1)) btns.push(v); // 만점부터
       return `<div class="crit"><div class="hd"><b>${esc(k.name)}</b><span class="muted">${k.max}점</span><span class="val">${d[k.id] ?? "–"}</span></div>
         <div class="muted" style="margin-top:4px">${esc(k.desc)}</div>
         <div class="grid">${btns.map(v => `<button class="sb ${d[k.id] === v ? "on" : ""}" data-act="pick" data-k="${k.id}" data-v="${v}" ${locked ? "disabled" : ""}>${v}</button>`).join("")}</div></div>`;
@@ -388,10 +396,10 @@ function viewAdmin() {
   if (!pub().classes) return topbar("관리자") + `<div class="wrap">${banners()}<div class="card">
     <h3>처음 설정</h3><p class="muted">${G.grade}학년 ${G.classCount}개 학급과 심사위원(부장, 담임 ${G.classCount}명, 초청 1명) 기본값을 만듭니다. 이름·담임 학급·학급 설명은 만든 뒤 수정할 수 있습니다.</p>
     <button class="btn red block" data-act="init">기본값 만들기</button></div></div>`;
-  const tabs = [["live", "진행"], ["result", "결과"], ["present", "발표"], ["classes", "학급 정보"], ["judges", "심사위원·보안"]];
+  const tabs = [["live", "진행"], ["result", "결과"], ["present", "발표"], ["classes", "학급 정보"], ["crit", "심사기준"], ["judges", "심사위원·보안"]];
   return topbar("관리자", `<button class="btn sm ghost" data-act="alogout">로그아웃</button>`) + `<div class="wrap">${banners()}
     <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${ui.tab === k ? "on" : ""}" data-act="tab" data-t="${k}">${n}</button>`).join("")}</div>
-    ${({ live: adminLive, result: adminResult, present: adminPresent, classes: adminClasses, judges: adminJudges })[ui.tab]()}
+    ${({ live: adminLive, result: adminResult, present: adminPresent, classes: adminClasses, crit: adminCrit, judges: adminJudges })[ui.tab]()}
   </div>`;
 }
 
@@ -459,7 +467,7 @@ function adminResult(readOnly) {
       <td class="award ${r.ai !== undefined ? "a" + r.ai : ""}" style="white-space:nowrap">${esc(r.award || "")}</td>
       <td>${open ? "▲" : "▼"}</td></tr>${detail}`;
   };
-  const tbName = CRIT.find(k => k.id === CFG.tieBreak)?.name || "";
+  const tbName = CRIT.find(k => k.id === TIE)?.name || "";
   const missing = ranked.concat(unranked).filter(r => r.n < r.expected);
   return `
   <p class="muted">심사위원별 총점에서 최고점 1개와 최저점 1개를 빼고 평균을 냅니다. 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
@@ -534,6 +542,46 @@ function adminClasses() {
     <div style="height:10px"></div><button class="btn sm" data-act="savec" data-cid="${esc(c.id)}">저장</button>
   </div>`;
   }).join("");
+}
+
+/* ---------------- 심사기준 편집 ---------------- */
+const hasScores = () => Object.values(S.scores || {}).some(m => m && Object.keys(m).length);
+function critDraft() {
+  if (!ui.crit) ui.crit = { list: CRIT.map(k => ({ id: k.id, name: k.name, max: k.max, min: k.min ?? 0, step: k.step ?? 1, desc: k.desc || "" })), tie: TIE };
+  return ui.crit;
+}
+function critBtnText(k) {
+  const max = +k.max, min = +k.min, step = Math.max(1, +k.step || 1);
+  if (!(max >= 1) || !(min >= 0) || min > max) return "배점과 최저 버튼을 확인해 주세요";
+  const btns = []; for (let v = max; v >= min && btns.length < 60; v -= step) btns.push(v);
+  return `버튼 ${btns.length}개: ${btns.join(" · ")}`;
+}
+function adminCrit() {
+  const d = critDraft(), locked = hasScores(), sum = d.list.reduce((a, k) => a + (+k.max || 0), 0);
+  const fromPub = !!(pub().crit && pub().crit.list);
+  ui.critLocked = locked;
+  return `<p class="muted">심사위원 채점 화면의 항목 이름·설명·배점·점수 버튼을 정합니다. 저장하면 모든 심사위원 휴대폰에 바로 반영됩니다.${fromPub ? "" : " (지금은 config.js 기본값을 쓰고 있습니다)"}</p>
+  ${locked ? `<div class="banner">이미 들어온 점수가 있어 <b>배점 변경, 항목 추가·삭제</b>는 잠겨 있습니다. 이름·설명·점수 버튼은 바꿀 수 있습니다. 배점을 바꾸려면 '심사위원·보안' 탭에서 점수 전체 삭제 후 바꾸세요.</div>` : ""}
+  ${d.list.map((k, i) => {
+    return `<div class="card">
+    <div class="row"><b class="grow">항목 ${i + 1}</b>${locked || d.list.length <= 1 ? "" : `<button class="btn sm ghost" data-act="critdel" data-k="${esc(k.id)}">삭제</button>`}</div>
+    <label class="f">이름</label><input class="inp" data-cf="name" data-k="${esc(k.id)}" value="${esc(k.name)}" maxlength="20">
+    <label class="f">설명 (채점 화면에 보임)</label><textarea class="inp" rows="2" data-cf="desc" data-k="${esc(k.id)}" maxlength="150">${esc(k.desc)}</textarea>
+    <div class="row" style="gap:8px;margin-top:6px">
+      <label class="grow"><span class="f">배점(만점)</span><input class="inp" type="number" inputmode="numeric" min="1" max="100" data-cf="max" data-k="${esc(k.id)}" value="${esc(k.max)}" ${locked ? "disabled" : ""}></label>
+      <label class="grow"><span class="f">최저 버튼</span><input class="inp" type="number" inputmode="numeric" min="0" data-cf="min" data-k="${esc(k.id)}" value="${esc(k.min)}"></label>
+      <label class="grow"><span class="f">간격</span><input class="inp" type="number" inputmode="numeric" min="1" max="20" data-cf="step" data-k="${esc(k.id)}" value="${esc(k.step)}"></label>
+    </div>
+    <div class="muted" style="margin-top:6px" data-cpv="${esc(k.id)}">${esc(critBtnText(k))}</div>
+    </div>`;
+  }).join("")}
+  ${locked || d.list.length >= 6 ? "" : `<button class="btn ghost block" data-act="critadd">+ 항목 추가 (최대 6개)</button>`}
+  <div class="card" style="margin-top:12px">
+    <div class="row"><b class="grow">총점</b><b style="font-size:20px" id="critSum">${sum}점</b></div>
+    <label class="f">동점일 때 먼저 비교할 항목</label>
+    <select class="inp" data-cf="tie">${d.list.map(k => `<option value="${esc(k.id)}" ${d.tie === k.id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select>
+  </div>
+  <div class="row" style="margin-top:12px"><button class="btn ghost" data-act="critreset">되돌리기</button><button class="btn red grow" data-act="critsave">심사기준 저장</button></div>`;
 }
 
 function adminJudges() {
@@ -715,7 +763,7 @@ function viewPrint() {
     <h4>채점 방식</h4>
     <ul class="al">
       <li>심사기준: ${crit} (100점)</li>
-      <li>학급마다 심사위원별 총점에서 <b>최고점 1개·최저점 1개를 빼고 평균</b>을 냅니다. 동점이면 '${esc(CRIT.find(k => k.id === CFG.tieBreak)?.name || "")}' 평균이 높은 반이 앞섭니다.</li>
+      <li>학급마다 심사위원별 총점에서 <b>최고점 1개·최저점 1개를 빼고 평균</b>을 냅니다. 동점이면 '${esc(CRIT.find(k => k.id === TIE)?.name || "")}' 평균이 높은 반이 앞섭니다.</li>
       <li>시상: ${CFG.awards.map(a => `${esc(a.name)} ${a.count}팀`).join(" · ")}</li>
     </ul>
     <h4>당일 진행 순서</h4>
@@ -773,6 +821,18 @@ document.addEventListener("keydown", e => {
   const act = id === "lp" ? "jlogin" : id === "ap" ? "alogin" : id === "ac2" ? "asetup" : null;
   if (act) document.querySelector(`[data-act="${act}"]`)?.click();
 });
+// 심사기준 편집 칸: 입력할 때마다 초안에 담아 둔다 (실시간 갱신으로 지워지지 않게)
+document.addEventListener("input", e => {
+  const el = e.target.closest?.("[data-cf]"); if (!el || !ui.crit) return;
+  const f = el.dataset.cf;
+  if (f === "tie") { ui.crit.tie = el.value; return; }
+  const k = ui.crit.list.find(x => x.id === el.dataset.k); if (!k) return;
+  k[f] = (f === "name" || f === "desc") ? el.value : el.value === "" ? "" : +el.value;
+  // 화면 전체를 다시 그리지 않고 미리보기만 바꾼다 (다시 그리면 다음 칸 터치가 사라짐)
+  const pv = document.querySelector(`[data-cpv="${k.id}"]`); if (pv) pv.textContent = critBtnText(k);
+  const sm = document.getElementById("critSum"); if (sm) sm.textContent = ui.crit.list.reduce((a, x) => a + (+x.max || 0), 0) + "점";
+  if (f === "name") { const o = document.querySelector(`[data-cf=tie] option[value="${k.id}"]`); if (o) o.textContent = el.value; }
+});
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
   const a = b.dataset.act, cid = b.dataset.cid, jid = b.dataset.jid;
@@ -789,7 +849,7 @@ document.addEventListener("click", async e => {
     case "alogout": return adminLogout();
     case "chcode": { const c1 = val("nc1"), c2 = val("nc2"); await changeAdminCode(c1, c2); return render(true); }
     case "init": return initDefaults();
-    case "tab": ui.tab = b.dataset.t; render(true); if (ui.tab === "classes" && S.sheetUrl && !ui.sheet.at && !ui.sheet.loading) loadSheet(); return;
+    case "tab": ui.tab = b.dataset.t; if (ui.tab === "crit") ui.crit = null; render(true); if (ui.tab === "classes" && S.sheetUrl && !ui.sheet.at && !ui.sheet.loading) loadSheet(); return;
     case "lock": return adm(() => W("pub/live/locked", !live().locked));
     case "cur": return adm(() => W("pub/live/current", live().current === cid ? "" : cid));
     case "mv": {
@@ -804,6 +864,32 @@ document.addEventListener("click", async e => {
     case "over": {
       const m = Math.min(30, Math.max(0, overMin(cid) + (+b.dataset.d)));
       return adm(() => W(`pub/penalty/${cid}`, m || null), m ? `${clsName(cid)}: ${m}분 초과, −${m * PER_MIN}점` : `${clsName(cid)}: 감점 없음`);
+    }
+    case "critadd": {
+      const d = critDraft(); const used = new Set(d.list.map(k => k.id));
+      const id = ["c1", "c2", "c3", "c4", "c5", "c6"].find(x => !used.has(x)); if (!id || hasScores()) return;
+      d.list.push({ id, name: "새 항목", max: 10, min: 0, step: 1, desc: "" }); return render(true);
+    }
+    case "critdel": {
+      const d = critDraft(); if (hasScores() || d.list.length <= 1) return;
+      d.list = d.list.filter(k => k.id !== b.dataset.k); if (!d.list.some(k => k.id === d.tie)) d.tie = d.list[0].id; return render(true);
+    }
+    case "critreset": ui.crit = null; return render(true);
+    case "critsave": {
+      const d = critDraft(), locked = hasScores(), list = {};
+      for (const k of d.list) {
+        const name = String(k.name || "").trim().slice(0, 20), max = Math.round(+k.max), min = Math.round(+k.min), step = Math.round(+k.step);
+        if (!name) return toast("항목 이름을 넣어 주세요");
+        if (!(max >= 1 && max <= 100)) return toast(`'${name}' 배점은 1~100점으로 정해 주세요`, 3000);
+        if (!(min >= 0 && min <= max)) return toast(`'${name}' 최저 버튼은 0~배점 사이로 정해 주세요`, 3000);
+        if (!(step >= 1 && step <= 20)) return toast(`'${name}' 버튼 간격은 1~20으로 정해 주세요`, 3000);
+        if (locked) { const old = CRIT.find(x => x.id === k.id); if (!old || +old.max !== max) return toast("점수가 이미 있어 배점을 바꿀 수 없습니다", 3000); }
+        list[k.id] = { name, max, min, step, desc: String(k.desc || "").slice(0, 150) };
+      }
+      if (locked && Object.keys(list).length !== CRIT.length) return toast("점수가 이미 있어 항목을 추가·삭제할 수 없습니다", 3000);
+      if (!confirm(`심사기준을 저장할까요? (총점 ${Object.values(list).reduce((a, k) => a + k.max, 0)}점) 모든 심사위원 화면에 바로 반영됩니다.`)) return;
+      await adm(() => W("pub/crit", { list, tie: list[d.tie] ? d.tie : Object.keys(list)[0] }), "심사기준을 저장했습니다");
+      ui.crit = null; return render(true);
     }
     case "backup": {
       const data = { contest: CONTEST, exportedAt: new Date().toISOString(), pub: S.pub, scores: S.scores, result: compute().ranked.map(r => ({ rank: r.rank, class: r.c.name, avg: r.avg, overMin: r.over, penalty: r.pen, final: r.fin, award: r.award || "" })) };

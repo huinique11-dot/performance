@@ -12,7 +12,6 @@ MAXES = {
 
 def contest_rules(c):
     MAX = MAXES[c]
-    total_expr = " + ".join(f"newData.child('s/{k}').val()" for k in MAX)
     SA = f"root.child('{c}/sessions').child(auth.uid).child('admin')"
     SES = f"root.child('{c}/sessions').child(auth.uid).child('judge')"
     ADMIN = f"(auth != null && {SA}.child('key').val() === root.child('{c}/secret/admin').val())"
@@ -31,6 +30,20 @@ def contest_rules(c):
     return {
         "pub": {
             ".read": True, ".write": ADMIN,
+            # 관리자가 고치는 심사항목: list/c1..c6 {name, max, min, step, desc}, tie = 동점 기준 항목
+            "crit": {
+                "list": {"$k": {
+                    ".validate": "$k.matches(/^c[1-6]$/) && newData.hasChildren(['name', 'max', 'min', 'step'])",
+                    "name": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"},
+                    "desc": {".validate": "newData.isString() && newData.val().length <= 150"},
+                    "max": {".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 100"},
+                    "min": {".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= newData.parent().child('max').val()"},
+                    "step": {".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 20"},
+                    "$other": {".validate": False},
+                }},
+                "tie": {".validate": "newData.isString() && newData.parent().child('list').child(newData.val()).exists()"},
+                "$other": {".validate": False},
+            },
             "adminSet": {".write": "auth != null && !data.exists()", ".validate": "newData.isBoolean()"},
             # 시간 초과 감점(분): 0~30 정수
             "penalty": {"$cid": {".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30 && newData.val() % 1 === 0"}},
@@ -84,9 +97,14 @@ def contest_rules(c):
                                f" && root.child('{c}/pub/judges').child($jid).child('homeroom').val() !== $cid"),
                     ".validate": ("newData.hasChildren(['s', 'total', 'ts', 'uid']) && newData.child('uid').val() === auth.uid"
                                   " && newData.child('ts').isNumber() && newData.child('ts').val() <= now + 60000"
-                                  f" && newData.child('total').val() === {total_expr}"),
-                    "s": {".validate": " && ".join(num(k, v) for k, v in MAX.items()),
-                          **{k: {} for k in MAX}, **no_other},
+                                  " && newData.child('total').isNumber() && newData.child('total').val() >= 0 && newData.child('total').val() <= 600"),
+                    # 기준별 점수: 관리자가 정한 심사항목(pub/crit)의 배점 안에서만. 아직 정하지 않았으면 config.js 기본값
+                    "s": {".validate": "newData.hasChildren()",
+                          "$k": {".validate": (f"newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && ("
+                                               f"(!root.child('{c}/pub/crit').exists() && ("
+                                               + " || ".join(f"($k === '{k}' && newData.val() <= {v})" for k, v in MAX.items()) + "))"
+                                               f" || (root.child('{c}/pub/crit/list').child($k).child('max').isNumber()"
+                                               f" && newData.val() <= root.child('{c}/pub/crit/list').child($k).child('max').val()))")}},
                     "total": {}, "ts": {}, "uid": {}, **no_other,
                 },
             },
