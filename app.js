@@ -625,7 +625,7 @@ function adminJudges() {
     <div style="height:10px"></div><button class="btn sm" data-act="chcode">관리자 코드 바꾸기</button>
   </div>
   <h2>위험 구역</h2>
-  <div class="card"><p class="muted">리허설 때 넣은 점수를 모두 지울 때 사용하세요. 학급·심사위원 정보는 남습니다.</p>
+  <div class="card"><p class="muted">리허설·테스트 때 넣은 점수를 모두 지울 때 사용하세요. 시간 초과 감점, 마감·발표 상태도 처음으로 돌아갑니다. 학급·심사위원·PIN·휴대폰 연결·심사기준은 그대로 남습니다.</p>
     <button class="btn ghost" data-act="wipe">점수 전체 삭제</button></div>`;
 }
 
@@ -969,8 +969,8 @@ document.addEventListener("click", async e => {
       return adm(() => U(upd), "모든 PIN을 새로 만들었습니다. 카드를 다시 인쇄해 주세요.");
     }
     case "wipe":
-      if (!confirm("모든 점수를 삭제할까요? 되돌릴 수 없습니다.")) return;
-      return adm(() => U({ scores: null, "pub/live/reveal": 0, "pub/live/locked": false, "pub/results": null }), "점수를 모두 지웠습니다");
+      if (!confirm("모든 점수와 시간 초과 감점을 삭제할까요? 되돌릴 수 없습니다. (학급·심사위원·심사기준은 남습니다)")) return;
+      return adm(() => U({ scores: null, "pub/penalty": null, "pub/live/reveal": 0, "pub/live/locked": false, "pub/live/current": null, "pub/results": null }), "점수를 모두 지웠습니다");
     case "print": return window.print();
     case "fs": return document.documentElement.requestFullscreen?.();
   }
