@@ -238,7 +238,7 @@ function compute() {
       .map(([jid, m]) => ({ jid, name: js[jid].name, total: tot(m[c.id]), s: m[c.id].s || {} }));
     const sorted = [...list].sort((a, b) => a.total - b.total);
     const excl = new Set();
-    if (sorted.length >= 3) { excl.add(sorted[0].jid); excl.add(sorted.at(-1).jid); }
+    // 최고·최저점 제외 없이 모든 심사위원 점수의 평균 (담임 제외로 반마다 심사위원 수가 달라 합계 대신 평균)
     const used = list.filter(x => !excl.has(x.jid));
     const avg = used.length ? used.reduce((a, x) => a + x.total, 0) / used.length : null;
     const tb = used.length ? used.reduce((a, x) => a + (+x.s[TIE] || 0), 0) / used.length : 0;
@@ -454,7 +454,6 @@ function adminResult(readOnly) {
     const detail = open ? `<tr><td colspan="9" class="l" style="background:#fafafa">
       ${r.list.length ? [...r.list].sort((a, b) => b.total - a.total).map(x => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="row"><b class="grow ${r.excl.has(x.jid) ? "x" : ""}">${esc(x.name)}</b>${r.excl.has(x.jid) ? `<span class="chip no">${x.jid === r.maxJ ? "최고" : "최저"} 제외</span>` : ""}<b class="${r.excl.has(x.jid) ? "x" : ""}" style="min-width:40px;text-align:right">${esc(x.total)}</b></div>
         <div class="muted">${CRIT.map(k => `${esc(k.name)} ${esc(x.s[k.id] ?? "-")}`).join(" · ")}</div></div>`).join("") : "점수 없음"}
-      ${r.n < 3 && r.n > 0 ? `<div class="muted">심사위원이 3명 미만이라 최고·최저점을 빼지 않았습니다.</div>` : ""}
       </td></tr>` : "";
     return `<tr data-act="row" data-cid="${esc(r.c.id)}" style="cursor:pointer">
       <td><b>${r.rank ?? "-"}</b>${r.tie ? `<br><span class="chip warn">동점</span>` : ""}</td>
@@ -470,8 +469,8 @@ function adminResult(readOnly) {
   const tbName = CRIT.find(k => k.id === TIE)?.name || "";
   const missing = ranked.concat(unranked).filter(r => r.n < r.expected);
   return `
-  <p class="muted">심사위원별 총점에서 최고점 1개와 최저점 1개를 빼고 평균을 냅니다. 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
-  <p class="muted">평균 = 최고·최저 제외 평균. 시간을 넘긴 학급은 <b>1분마다 ${PER_MIN}점</b>을 빼서(진행 탭에서 입력) <b>최종</b> 점수로 순위를 정합니다. 동점 기준 = '${esc(tbName)}' 평균.</p>
+  <p class="muted">심사위원 모두의 총점 평균을 냅니다 (최고·최저점 제외 없음). 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
+  <p class="muted">시간을 넘긴 학급은 <b>1분마다 ${PER_MIN}점</b>을 빼서(진행 탭에서 입력) <b>최종</b> 점수로 순위를 정합니다. 동점 기준 = '${esc(tbName)}' 평균.</p>
   ${missing.length ? `<div class="banner">아직 채점이 덜 된 학급: ${missing.map(r => `${esc(r.c.name)}(${r.n}/${r.expected})`).join(", ")}</div>` : ""}
   ${ties ? `<div class="banner">완전 동점인 학급이 있습니다. 시상 경계라면 심사위원 협의로 정해 주세요.</div>` : ""}
   <div class="scroll"><table>
@@ -763,7 +762,7 @@ function viewPrint() {
     <h4>채점 방식</h4>
     <ul class="al">
       <li>심사기준: ${crit} (100점)</li>
-      <li>학급마다 심사위원별 총점에서 <b>최고점 1개·최저점 1개를 빼고 평균</b>을 냅니다. 동점이면 '${esc(CRIT.find(k => k.id === TIE)?.name || "")}' 평균이 높은 반이 앞섭니다.</li>
+      <li>학급마다 <b>심사위원 모두의 총점 평균</b>을 냅니다 (최고·최저점 제외 없음). 동점이면 '${esc(CRIT.find(k => k.id === TIE)?.name || "")}' 평균이 높은 반이 앞섭니다.</li>
       <li>시상: ${CFG.awards.map(a => `${esc(a.name)} ${a.count}팀`).join(" · ")}</li>
     </ul>
     <h4>당일 진행 순서</h4>
