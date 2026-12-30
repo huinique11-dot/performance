@@ -40,8 +40,31 @@ if (!CONTEST) {
   <div class="wrap">${Object.entries(G.contests).map(([id, c]) => `
     <a href="#${id}" class="pick" style="--c:${esc(c.color)};--cs:${esc(c.colorSoft)}">
       <span class="pk">${esc(c.short)}</span><b>${esc(c.title)}</b><span class="muted">${esc(c.subtitle)}</span></a>`).join("")}
+    <div id="installBox"></div>
   </div>`;
+  installBox();
+  window.addEventListener("installready", installBox);
+  document.addEventListener("click", async e => {
+    if (e.target.closest("#installBtn")) {
+      const p = window.__installPrompt;
+      if (p) { p.prompt(); try { await p.userChoice; } catch { } window.__installPrompt = null; return installBox(); }
+      return installBox(true);
+    }
+  });
   throw new Error("contest picker"); // 이 아래는 대회 화면용
+}
+// 첫 화면 '앱으로 설치하기': 이미 앱으로 열었으면 숨기고, 바로 설치가 안 되는 브라우저는 방법을 보여 준다
+function installBox(help) {
+  const box = document.getElementById("installBox"); if (!box) return;
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if (standalone) { box.innerHTML = ""; return; }
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), inApp = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(ua);
+  const how = ios ? "Safari 아래쪽 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b>를 누르세요."
+    : inApp ? "지금은 다른 앱 안의 브라우저라 설치할 수 없어요. 오른쪽 위 메뉴에서 <b>다른 브라우저로 열기</b>를 누른 뒤 다시 시도하세요."
+    : "브라우저 메뉴(<b>⋮</b> 또는 <b>≡</b>)에서 <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누르세요.";
+  box.innerHTML = `<button id="installBtn" class="install">📲 앱으로 설치하기</button>
+    <div class="muted" style="margin-top:6px;text-align:center">홈 화면에 아이콘이 생겨 주소창 없이 바로 열려요</div>
+    ${help && !window.__installPrompt ? `<div class="install-help">${how}</div>` : ""}`;
 }
 
 const CFG = G.contests[CONTEST];
