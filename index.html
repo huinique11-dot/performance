@@ -109,6 +109,8 @@
   .notice-pop .ntext{font-size:22px;font-weight:800;line-height:1.45;margin:14px 0 18px;white-space:pre-wrap;word-break:keep-all}
   .install{display:block;width:100%;margin-top:18px;padding:16px;border-radius:14px;border:2px dashed #b9bcc2;background:#fff;font-size:16px;font-weight:700;color:var(--ink)}
   .install-help{margin-top:10px;background:#fff;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.6;color:var(--ink)}
+  .copy{text-align:center;font-size:11px;color:#9a9ea6;padding:18px 0 calc(18px + env(safe-area-inset-bottom))}
+  body.present .copy, body.printing .copy{display:none}
   .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
   /* present */
@@ -173,6 +175,7 @@
 </head>
 <body>
 <div id="app"></div>
+<footer class="copy">© 휘니크 프로젝트</footer>
 <div id="toast" class="toast"></div>
 
 <script type="module" src="app.js"></script>
