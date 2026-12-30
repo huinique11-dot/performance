@@ -121,6 +121,9 @@ const overMin = cid => Math.max(0, +((pub().penalty || {})[cid]) || 0);
 const scoreOf = (cid, jid) => S.scores?.[jid]?.[cid] || null;   // 관리자 화면용
 const myScore = cid => S.my?.[cid] || null;                        // 심사위원 화면용
 const isHead = () => !!(isJudge && myJid && jdg(myJid)?.head);       // 합계 보기 권한(부장)
+// 전체 점수를 볼 수 있는 심사위원: 부장이거나, 관리자가 채점을 마감한 뒤의 모든 심사위원
+const canSeeAll = jid => !!(jdg(jid)?.head || live().locked);
+const canRank = () => !!(isJudge && myJid && canSeeAll(myJid));
 
 /* ---------------- PIN(카드 코드) ---------------- */
 const ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 헷갈리는 0·O·1·I 제외, 32자
@@ -137,7 +140,7 @@ try {
   fatal = "Firebase 익명 로그인에 실패했습니다. Firebase 콘솔 → Authentication → 로그인 방법에서 '익명'을 사용 설정해 주세요. (" + (e.code || e.message) + ")";
 }
 if (uid) {
-  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); checkChime(); checkNotice(); if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
+  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); checkChime(); checkNotice(); if (isJudge && myJid && canSeeAll(myJid) !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
   if (localStorage.getItem(LS("admin"))) startAdmin();
   if (localStorage.getItem(LS("judge"))) startJudge(localStorage.getItem(LS("judge")));
   if (H0.view === "judge" && H0.args.length >= 2) qrLogin(H0.args[0], H0.args[1]);
@@ -162,9 +165,9 @@ function startJudge(jid, quiet) {
     judgeLost); // 규칙이 거부: PIN이 바뀌었거나 다른 휴대폰에 연결됨
   startHead(jid);
 }
-// 부장(합계 보기 권한)은 전체 점수를 읽을 수 있다. 권한이 없으면 서버가 거부하고 조용히 끝난다
+// 부장(합계 보기 권한)과, 채점 마감 뒤의 모든 심사위원은 전체 점수를 읽을 수 있다. 권한이 없으면 서버가 거부하고 조용히 끝난다
 function startHead(jid) {
-  if (!jdg(jid)?.head) { if (unsubs.headscores) { unlisten("headscores"); if (!isAdmin) S.scores = {}; } ui.headView = false; return; }
+  if (!canSeeAll(jid)) { if (unsubs.headscores) { unlisten("headscores"); if (!isAdmin) S.scores = {}; } ui.headView = false; return; }
   listen("headscores", "scores", v => { S.scores = v || {}; }, () => { if (!isAdmin) S.scores = {}; ui.headView = false; });
 }
 // 관리자를 겸한 기기는 관리자 권한으로 점수를 계속 읽을 수 있으므로, PIN·연결 상태를 직접 비교한다
@@ -367,9 +370,9 @@ function viewJudgeList(jid) {
   const j = jdg(jid), L = live(), cl = classes();
   const done = cl.filter(c => c.id !== j.homeroom && myScore(c.id)).length;
   const need = cl.filter(c => c.id !== j.homeroom).length;
-  const head = isHead();
-  return topbar(`${j.name} 선생님 · ${done}/${need} 채점 완료`, head ? `<button class="btn sm ghost" data-act="headview">합계 보기</button>` : "") + `<div class="wrap">${banners()}
-    ${L.locked ? `<div class="banner">채점이 마감되었습니다. 점수를 볼 수만 있습니다.</div>` : `<div class="muted">제출한 점수도 마감 전까지는 학급을 다시 눌러 언제든 바꿀 수 있습니다.</div>`}
+  const head = isHead(), rank = canRank();
+  return topbar(`${j.name} 선생님 · ${done}/${need} 채점 완료`, rank ? `<button class="btn sm ${head ? "ghost" : ""}" data-act="headview">${head ? "합계 보기" : "순위 보기"}</button>` : "") + `<div class="wrap">${banners()}
+    ${L.locked ? `<div class="banner">채점이 마감되었습니다. 점수를 볼 수만 있습니다.${head ? "" : " 위의 <b>순위 보기</b>를 누르면 순위를 볼 수 있습니다."}</div>` : `<div class="muted">제출한 점수도 마감 전까지는 학급을 다시 눌러 언제든 바꿀 수 있습니다.</div>`}
     ${j.homeroom ? `<div class="muted">담임 학급(${esc(clsName(j.homeroom))})은 심사에서 제외됩니다.</div>` : ""}
     ${cl.map((c, i) => {
       const mine = c.id === j.homeroom, sc = myScore(c.id), isLive = L.current === c.id;
@@ -441,8 +444,11 @@ function viewJudgeInner() {
   if (ui.lastCurrent !== undefined && cur !== ui.lastCurrent && cur && !unsaved && jdg(jid).homeroom !== cur && cls(cur)) { ui.cid = cur; ui.draft = null; }
   ui.lastCurrent = cur;
   if (ui.cid && cls(ui.cid)) return viewJudgeScore(jid, ui.cid);
-  if (ui.headView && isHead()) return topbar(`합계 보기 · ${jdg(jid).name}`, `<button class="btn sm ghost" data-act="headview">목록</button>`)
-    + `<div class="wrap">${banners()}<p class="muted">부장 선생님 휴대폰에서만 보이는 화면입니다. 다른 심사위원은 자기가 준 점수만 볼 수 있습니다.</p>${adminResult(true)}</div>`;
+  if (ui.headView && canRank()) return isHead()
+    ? topbar(`합계 보기 · ${jdg(jid).name}`, `<button class="btn sm ghost" data-act="headview">목록</button>`)
+      + `<div class="wrap">${banners()}<p class="muted">부장 선생님 휴대폰에서는 마감 전에도 보이는 화면입니다. 다른 심사위원은 채점 마감 뒤에 순위를 볼 수 있습니다.</p>${adminResult(true)}</div>`
+    : topbar(`순위 보기 · ${jdg(jid).name}`, `<button class="btn sm ghost" data-act="headview">목록</button>`)
+      + `<div class="wrap">${banners()}<p class="muted">채점이 마감되어 보이는 순위입니다. 관리자가 마감을 풀면 다시 숨겨집니다.</p>${adminResult(true, true)}</div>`;
   return viewJudgeList(jid);
 }
 
@@ -540,16 +546,17 @@ function adminLive() {
   }).join("")}</table></div>`;
 }
 
-function adminResult(readOnly) {
+// noDetail: 마감 뒤 일반 심사위원 화면. 순위표만 보이고 다른 심사위원별 점수는 펼치지 않는다
+function adminResult(readOnly, noDetail) {
   const { ranked, unranked } = compute();
   const ties = ranked.some(r => r.tie);
   const rowHtml = r => {
-    const open = ui.openRow === r.c.id;
+    const open = !noDetail && ui.openRow === r.c.id;
     const detail = open ? `<tr><td colspan="9" class="l" style="background:#fafafa">
       ${r.list.length ? [...r.list].sort((a, b) => b.total - a.total).map(x => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="row"><b class="grow ${r.excl.has(x.jid) ? "x" : ""}">${esc(x.name)}</b>${r.excl.has(x.jid) ? `<span class="chip no">${x.jid === r.maxJ ? "최고" : "최저"} 제외</span>` : ""}<b class="${r.excl.has(x.jid) ? "x" : ""}" style="min-width:40px;text-align:right">${esc(x.total)}</b></div>
         <div class="muted">${CRIT.map(k => `${esc(k.name)} ${esc(x.s[k.id] ?? "-")}`).join(" · ")}</div></div>`).join("") : "점수 없음"}
       </td></tr>` : "";
-    return `<tr data-act="row" data-cid="${esc(r.c.id)}" style="cursor:pointer">
+    return `<tr ${noDetail ? "" : `data-act="row" data-cid="${esc(r.c.id)}" style="cursor:pointer"`}>
       <td><b>${r.rank ?? "-"}</b>${r.tie ? `<br><span class="chip warn">동점</span>` : ""}</td>
       <td class="l" style="white-space:nowrap"><b>${esc(String(r.c.name).replace(/^\d+학년\s*/, ""))}</b></td>
       <td>${r.n}/${r.expected}</td>
@@ -558,12 +565,12 @@ function adminResult(readOnly) {
       <td><b>${r.fin === null ? "-" : r.fin.toFixed(2)}</b></td>
       <td class="muted">${r.avg === null ? "-" : r.tb.toFixed(2)}</td>
       <td class="award ${r.ai !== undefined ? "a" + r.ai : ""}" style="white-space:nowrap">${esc(r.award || "")}</td>
-      <td>${open ? "▲" : "▼"}</td></tr>${detail}`;
+      <td>${noDetail ? "" : open ? "▲" : "▼"}</td></tr>${detail}`;
   };
   const tbName = CRIT.find(k => k.id === TIE)?.name || "";
   const missing = ranked.concat(unranked).filter(r => r.n < r.expected);
   return `
-  <p class="muted">심사위원 모두의 총점 평균을 냅니다 (최고·최저점 제외 없음). 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다. 행을 누르면 상세 점수가 보입니다.</p>
+  <p class="muted">심사위원 모두의 총점 평균을 냅니다 (최고·최저점 제외 없음). 담임은 자기 반을 심사하지 않으므로 합계가 아닌 평균으로 비교합니다. 동점이면 '${esc(tbName)}' 평균이 높은 반이 앞섭니다.${noDetail ? "" : " 행을 누르면 상세 점수가 보입니다."}</p>
   <p class="muted">시간을 넘긴 학급은 <b>1분마다 ${PER_MIN}점</b>을 빼서(진행 탭에서 입력) <b>최종</b> 점수로 순위를 정합니다. 동점 기준 = '${esc(tbName)}' 평균.</p>
   ${missing.length ? `<div class="banner">아직 채점이 덜 된 학급: ${missing.map(r => `${esc(r.c.name)}(${r.n}/${r.expected})`).join(", ")}</div>` : ""}
   ${ties ? `<div class="banner">완전 동점인 학급이 있습니다. 시상 경계라면 심사위원 협의로 정해 주세요.</div>` : ""}
