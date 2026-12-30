@@ -519,7 +519,7 @@ function adminPresent() {
   </div>
   <div class="card">
     <h3>인터미션 종</h3>
-    <p class="muted">쉬는 시간 시작·끝을 알리는 종입니다. 누르면 <b>강당 발표 화면</b>에서 울립니다 (발표 화면을 연 뒤 화면을 한 번 눌러 소리를 켜 두세요). 약 15초입니다.</p>
+    <p class="muted">종이 울린 뒤 쉬는 시간 안내 음성이 나옵니다. 누르면 <b>강당 발표 화면</b>에서 울립니다 (발표 화면을 연 뒤 화면을 한 번 눌러 소리를 켜 두세요). 약 25초입니다.</p>
     <div class="row"><button class="btn red grow" data-act="chime">강당에서 종 울리기</button><button class="btn ghost" data-act="chimehere">이 기기에서 미리 듣기</button></div>
   </div>
   <a href="#${CONTEST}/present" target="_blank" rel="noopener"><button class="btn block">발표 화면 새 창으로 열기</button></a>`;
