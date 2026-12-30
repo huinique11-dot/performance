@@ -78,7 +78,8 @@ def contest_rules(c):
             ".read": ADMIN, ".write": ADMIN,
             "$jid": {
                 ".read": "auth != null && data.val() === auth.uid",
-                ".write": (f"auth != null && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid)"
+                # 맞는 PIN 세션이면 새 기기(새 브라우저)로 다시 연결할 수 있다. 예전 기기는 40초 안에 로그아웃된다.
+                ".write": (f"auth != null && newData.val() === auth.uid"
                            f" && {SES}.child('jid').val() === $jid"
                            f" && {SES}.child('key').val() === root.child('{c}/secret/keys').child($jid).val()"),
                 ".validate": "newData.isString()",

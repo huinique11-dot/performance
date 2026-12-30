@@ -129,7 +129,7 @@ setInterval(() => {
 
 /* ---------------- 역할 시작/종료 ---------------- */
 function judgeLost() {
-  ui.msg = "심사위원 로그인이 해제되었습니다. 새 QR 카드를 받았거나 휴대폰 연결이 해제되었다면 카드를 다시 찍어 주세요.";
+  ui.msg = "심사위원 로그인이 해제되었습니다. 다른 휴대폰이나 브라우저에서 같은 카드로 들어갔거나 새 PIN이 나왔을 수 있어요. 이 휴대폰에서 쓰려면 카드를 다시 찍어 주세요.";
   unlisten("myscores", "headscores"); ui.headView = false; isJudge = false; myJid = null; checkingJ = false; S.my = {}; ui.myKey = null; localStorage.removeItem(LS("judge"));
 }
 function startJudge(jid, quiet) {
@@ -177,7 +177,7 @@ async function judgeLogin(jid, key) {
   try {
     await W(`binds/${jid}`, uid);
   } catch {
-    ui.busy = false; ui.msg = "이 카드는 이미 다른 휴대폰에 연결되어 있습니다. 관리자에게 '휴대폰 연결 해제'를 요청해 주세요."; return render(true);
+    ui.busy = false; ui.msg = "이 휴대폰을 카드에 연결하지 못했습니다. 잠시 뒤 카드를 다시 찍어 보시고, 그래도 안 되면 관리자에게 '휴대폰 연결 해제'를 요청해 주세요."; return render(true);
   }
   ui.busy = false; ui.msg = "";
   localStorage.setItem(LS("judge"), jid); startJudge(jid); render(true);
@@ -417,7 +417,22 @@ function viewAdmin() {
   return topbar("관리자", `<button class="btn sm ghost" data-act="alogout">로그아웃</button>`) + `<div class="wrap">${banners()}
     <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${ui.tab === k ? "on" : ""}" data-act="tab" data-t="${k}">${n}</button>`).join("")}</div>
     ${({ live: adminLive, result: adminResult, present: adminPresent, classes: adminClasses, crit: adminCrit, judges: adminJudges })[ui.tab]()}
-  </div>`;
+  </div>${qrModal()}`;
+}
+// 관리자 화면에서 심사위원 QR을 크게 띄운다 (카드 없이 이 화면을 찍어 바로 로그인)
+function qrModal() {
+  const j = ui.qrJid && jdg(ui.qrJid), key = ui.qrJid && S.keys[ui.qrJid];
+  if (!j || !key) return "";
+  const js = judges(), i = js.findIndex(x => x.id === ui.qrJid);
+  const nav = d => { const n = js[i + d]; return n && S.keys[n.id] ? `<button class="btn ghost" data-act="showqr" data-jid="${esc(n.id)}">${d < 0 ? "◀ " + esc(n.name) : esc(n.name) + " ▶"}</button>` : `<span></span>`; };
+  return `<div class="qrmodal" data-act="hideqr"><div class="qrbox" data-act="noop">
+    <div class="qn">${esc(j.name)}</div>
+    <div class="muted">${j.homeroom ? `${esc(clsName(j.homeroom))} 제외` : "전체 학급 심사"} · PIN <b class="mono">${esc(fmtKey(key))}</b></div>
+    <div class="qrbig">${qrSvgPx(judgeUrl(j))}</div>
+    <p class="muted">심사위원 휴대폰 카메라로 이 화면을 찍으면 바로 채점 화면이 열립니다. 찍은 휴대폰이 새로 연결되고, 예전 휴대폰은 40초 안에 로그아웃됩니다.</p>
+    <div class="row">${nav(-1)}<span class="grow"></span>${nav(1)}</div>
+    <div style="height:8px"></div><button class="btn red block" data-act="hideqr">닫기</button>
+  </div></div>`;
 }
 
 function adminLive() {
@@ -451,7 +466,7 @@ function adminLive() {
     <span style="min-width:92px;text-align:center">${m ? `<b>${m}분 초과</b><br><span style="color:var(--red)">−${m * PER_MIN}점</span>` : `<span class="muted">초과 없음</span>`}</span>
     <button class="btn sm ghost" data-act="over" data-cid="${esc(c.id)}" data-d="1" ${m >= 30 ? "disabled" : ""}>+</button></div>`; }).join("")}</div>
   <h2>심사위원별 진행 현황</h2>
-  <div class="scroll"><table><tr><th class="l">심사위원</th>${cl.map(c => `<th>${esc(String(c.name).replace(/^\d+학년\s*/, ""))}</th>`).join("")}<th>완료</th><th>휴대폰</th></tr>
+  <div class="scroll"><table><tr><th class="l">심사위원</th>${cl.map(c => `<th>${esc(String(c.name).replace(/^\d+학년\s*/, ""))}</th>`).join("")}<th>완료</th><th>휴대폰</th><th>QR</th></tr>
   ${js.map(j => {
     let n = 0, need = 0;
     const cells = cl.map(c => {
@@ -459,7 +474,7 @@ function adminLive() {
       need++; const s = scoreOf(c.id, j.id); if (s) n++;
       return `<td>${s ? `<span style="color:var(--ok)">✓</span>` : ""}</td>`;
     }).join("");
-    return `<tr><td class="l">${esc(j.name)}</td>${cells}<td>${n}/${need}</td><td>${S.binds[j.id] ? `<span style="color:var(--ok)">연결</span>` : `<span class="muted">미연결</span>`}</td></tr>`;
+    return `<tr><td class="l">${esc(j.name)}</td>${cells}<td>${n}/${need}</td><td>${S.binds[j.id] ? `<span style="color:var(--ok)">연결</span>` : `<span class="muted">미연결</span>`}</td><td>${S.keys[j.id] ? `<button class="btn sm ghost" data-act="showqr" data-jid="${esc(j.id)}">QR</button>` : ""}</td></tr>`;
   }).join("")}</table></div>`;
 }
 
@@ -609,7 +624,7 @@ function adminCrit() {
 
 function adminJudges() {
   const cl = classes();
-  return `<p class="muted">담임 학급을 지정하면 그 반은 해당 선생님 심사에서 자동으로 빠집니다 (서버에서도 막힘). PIN은 QR 카드에 인쇄되며, 카드는 <b>처음 찍은 휴대폰 한 대에서만</b> 쓸 수 있습니다.</p>
+  return `<p class="muted">담임 학급을 지정하면 그 반은 해당 선생님 심사에서 자동으로 빠집니다 (서버에서도 막힘). PIN은 QR 카드에 인쇄되며, 카드는 <b>마지막으로 찍은 휴대폰 한 대에서만</b> 쓸 수 있습니다. 앱에서 나가져서 다시 찍으면 바로 다시 들어가고, 예전 휴대폰은 40초 안에 로그아웃됩니다. 카드가 없으면 <b>QR 보기</b>를 눌러 이 화면의 QR을 찍게 하세요.</p>
   ${judges().map(j => {
     const key = S.keys[j.id], bound = !!S.binds[j.id];
     return `<div class="card">
@@ -624,6 +639,7 @@ function adminJudges() {
       <span class="muted">PIN <b class="mono">${esc(fmtKey(key)) || "없음"}</b></span>
       <span class="chip ${bound ? "ok" : "no"}">${bound ? "휴대폰 연결됨" : "휴대폰 미연결"}</span>
       <span class="grow"></span>
+      ${key ? `<button class="btn sm" data-act="showqr" data-jid="${esc(j.id)}">QR 보기</button>` : ""}
       ${bound ? `<button class="btn sm ghost" data-act="unbind" data-jid="${esc(j.id)}">휴대폰 연결 해제</button>` : ""}
       <button class="btn sm ghost" data-act="newkey" data-jid="${esc(j.id)}">새 PIN</button>
       <button class="btn sm ghost" data-act="delj" data-jid="${esc(j.id)}">삭제</button>
@@ -745,6 +761,11 @@ async function loadSheet() {
 }
 
 /* ---------------- A4 인쇄물 ---------------- */
+function judgeUrl(j) { return `${siteBase()}#${CONTEST}/judge/${encodeURIComponent(j.id)}/${encodeURIComponent(S.keys[j.id] || "")}`; }
+function qrSvgPx(text) {
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }).replace("<svg ", `<svg style="width:100%;height:auto;display:block" `);
+}
 function qrSvg(text, mm) {
   const q = qrcode(0, "M"); q.addData(text); q.make();
   return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace("<svg ", `<svg style="width:${mm}mm;height:${mm}mm" `);
@@ -752,7 +773,6 @@ function qrSvg(text, mm) {
 function viewPrint() {
   if (!isAdmin) return topbar("QR 인쇄물") + `<div class="wrap"><div class="card">${checkingA ? "확인 중…" : `관리자만 볼 수 있습니다. <a href="#${CONTEST}/admin">관리자 로그인</a>`}</div></div>`;
   const js = judges(), base = siteBase(), host = base.replace(/^https?:\/\//, "");
-  const judgeUrl = j => `${base}#${CONTEST}/judge/${encodeURIComponent(j.id)}/${encodeURIComponent(S.keys[j.id] || "")}`;
   const card = j => `<div class="qcard">
     <div class="qh"><span>${esc(CFG.title)}</span><span>심사위원 전용</span></div>
     <div class="qn">${esc(j.name)}</div>
@@ -888,6 +908,9 @@ document.addEventListener("click", async e => {
       return adm(() => U(upd));
     }
     case "row": ui.openRow = ui.openRow === cid ? null : cid; return render(true);
+    case "showqr": ui.qrJid = jid; return render(true);
+    case "hideqr": ui.qrJid = null; return render(true);
+    case "noop": return;
     case "rev": return publishResults((live().reveal || 0) + +b.dataset.d);
     case "rev0": return publishResults(0);
     case "over": {
