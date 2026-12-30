@@ -41,6 +41,14 @@
           ".write": "auth != null && !data.exists()",
           ".validate": "newData.isBoolean()"
         },
+        "notice": {
+          ".validate": "newData.hasChildren(['text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200 && newData.child('ts').isNumber()",
+          "text": {},
+          "ts": {},
+          "$other": {
+            ".validate": false
+          }
+        },
         "penalty": {
           "$cid": {
             ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30 && newData.val() % 1 === 0"
@@ -167,6 +175,14 @@
         "adminSet": {
           ".write": "auth != null && !data.exists()",
           ".validate": "newData.isBoolean()"
+        },
+        "notice": {
+          ".validate": "newData.hasChildren(['text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200 && newData.child('ts').isNumber()",
+          "text": {},
+          "ts": {},
+          "$other": {
+            ".validate": false
+          }
         },
         "penalty": {
           "$cid": {

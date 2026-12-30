@@ -114,7 +114,7 @@ try {
   fatal = "Firebase 익명 로그인에 실패했습니다. Firebase 콘솔 → Authentication → 로그인 방법에서 '익명'을 사용 설정해 주세요. (" + (e.code || e.message) + ")";
 }
 if (uid) {
-  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); checkChime(); if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
+  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); checkChime(); checkNotice(); if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
   if (localStorage.getItem(LS("admin"))) startAdmin();
   if (localStorage.getItem(LS("judge"))) startJudge(localStorage.getItem(LS("judge")));
   if (H0.view === "judge" && H0.args.length >= 2) qrLogin(H0.args[0], H0.args[1]);
@@ -285,6 +285,28 @@ function checkChime() {
   playChime().catch(() => toast("소리를 켜려면 발표 화면을 한 번 눌러 주세요", 4000));
 }
 
+/* ---------------- 공지 ---------------- */
+// 관리자가 pub/notice 에 {text, ts} 를 쓰면 심사위원 화면에 크게 뜨고, 확인 후에는 위쪽 띠로 남는다
+const notice = () => { const n = pub().notice; return n && n.text ? n : null; };
+const hhmm = t => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function checkNotice() {
+  const n = notice(); if (!n || parseHash().view !== "judge") return;
+  if (String(n.ts) === localStorage.getItem(LS("noticeSeen")) || ui.noticePop === n.ts) return;
+  ui.noticePop = n.ts; try { navigator.vibrate?.([250, 120, 250]); } catch { }
+}
+function noticeBar() {
+  const n = notice(); if (!n) return "";
+  return `<div class="banner notice"><b>📢 공지 ${esc(hhmm(n.ts))}</b><br>${esc(n.text)}</div>`;
+}
+function noticePopup() {
+  const n = notice(); if (!n || ui.noticePop !== n.ts) return "";
+  return `<div class="qrmodal"><div class="qrbox notice-pop">
+    <div class="muted">📢 관리자 공지 · ${esc(hhmm(n.ts))}</div>
+    <div class="ntext">${esc(n.text)}</div>
+    <button class="btn red block" data-act="noticeok">확인</button>
+  </div></div>`;
+}
+
 /* ---------------- 공통 화면 ---------------- */
 function topbar(sub, right = "") {
   return `<header class="top"><div class="in"><div class="grow"><h1>${esc(CFG.title)}</h1><div class="s">${esc(sub)}</div></div>${right}</div></header>`;
@@ -385,6 +407,11 @@ async function submitScore() {
 }
 function viewJudge() {
   if (!isJudge || !myJid || !jdg(myJid)) return viewJudgeLogin();
+  checkNotice();
+  const bar = noticeBar();
+  return viewJudgeInner().replace(`<div class="wrap">`, () => `<div class="wrap">${bar}`) + noticePopup();
+}
+function viewJudgeInner() {
   const jid = myJid, cur = live().current || null;
   const sv = ui.draft && myScore(ui.draft.cid);
   const unsaved = ui.draft && JSON.stringify(ui.draft.s) !== JSON.stringify((sv && sv.s) || {});
@@ -437,7 +464,19 @@ function qrModal() {
 
 function adminLive() {
   const L = live(), cl = classes(), js = judges();
+  const N = notice();
   return `
+  <div class="card">
+    <h3>심사위원 공지</h3>
+    <p class="muted">보내면 모든 심사위원 휴대폰에 바로 크게 뜨고, 확인한 뒤에도 화면 위쪽에 남습니다.</p>
+    ${N ? `<div class="banner notice"><b>지금 공지 (${esc(hhmm(N.ts))} 보냄)</b><br>${esc(N.text)}</div>` : ""}
+    <textarea id="noticeTxt" class="inp" rows="2" maxlength="200" placeholder="예) 심사는 3시 7분까지 마치겠습니다. 입력을 마무리해 주세요."></textarea>
+    <div class="row wrap2" style="margin-top:6px">
+      <button class="btn sm ghost" data-act="noticepre" data-t="5분 뒤 채점을 마감합니다. 입력을 마무리해 주세요.">5분 뒤 마감</button>
+      <button class="btn sm ghost" data-act="noticepre" data-t="아직 제출하지 않은 학급이 있으면 지금 제출해 주세요.">미제출 확인</button>
+    </div>
+    <div class="row" style="margin-top:8px">${N ? `<button class="btn ghost" data-act="noticeclear">공지 내리기</button>` : ""}<button class="btn red grow" data-act="noticesend">모든 심사위원에게 보내기</button></div>
+  </div>
   <div class="card">
     <div class="row"><h3 class="grow">채점 상태</h3>${L.locked ? `<span class="chip warn">마감됨</span>` : `<span class="chip ok">채점 중</span>`}</div>
     <p class="muted">마감하면 심사위원이 더 이상 점수를 바꿀 수 없습니다 (서버에서 막힘).</p>
@@ -886,7 +925,7 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
   const a = b.dataset.act, cid = b.dataset.cid, jid = b.dataset.jid;
   const val = id => (document.getElementById(id)?.value || "").trim();
-  const fe = document.activeElement; if (fe && fe !== b && /INPUT|TEXTAREA|SELECT/.test(fe.tagName) && !["jlogin", "alogin", "asetup", "chcode", "savec", "savej", "savesheet"].includes(a)) fe.blur();
+  const fe = document.activeElement; if (fe && fe !== b && /INPUT|TEXTAREA|SELECT/.test(fe.tagName) && !["jlogin", "alogin", "asetup", "chcode", "savec", "savej", "savesheet", "noticesend"].includes(a)) fe.blur();
   switch (a) {
     case "jlogin": return judgeLogin(val("lj"), val("lp"));
     case "open": ui.cid = cid; ui.draft = null; render(true); return window.scrollTo(0, 0);
@@ -911,6 +950,14 @@ document.addEventListener("click", async e => {
     case "showqr": ui.qrJid = jid; return render(true);
     case "hideqr": ui.qrJid = null; return render(true);
     case "noop": return;
+    case "noticeok": { const n = notice(); if (n) localStorage.setItem(LS("noticeSeen"), String(n.ts)); ui.noticePop = null; return render(true); }
+    case "noticepre": { const t = document.getElementById("noticeTxt"); if (t) { t.value = b.dataset.t; t.focus(); } return; }
+    case "noticesend": {
+      const t = val("noticeTxt"); if (!t) return toast("보낼 내용을 적어 주세요");
+      await adm(() => W("pub/notice", { text: t.slice(0, 200), ts: Date.now() }), "모든 심사위원에게 공지를 보냈습니다");
+      document.activeElement?.blur?.(); return render(true);
+    }
+    case "noticeclear": return adm(() => W("pub/notice", null), "공지를 내렸습니다");
     case "rev": return publishResults((live().reveal || 0) + +b.dataset.d);
     case "rev0": return publishResults(0);
     case "over": {

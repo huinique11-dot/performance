@@ -45,6 +45,9 @@ def contest_rules(c):
                 "$other": {".validate": False},
             },
             "adminSet": {".write": "auth != null && !data.exists()", ".validate": "newData.isBoolean()"},
+            # 관리자 공지: 심사위원 화면에 뜨는 글 (200자까지)
+            "notice": {".validate": "newData.hasChildren(['text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200 && newData.child('ts').isNumber()",
+                       "text": {}, "ts": {}, "$other": {".validate": False}},
             # 시간 초과 감점(분): 0~30 정수
             "penalty": {"$cid": {".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30 && newData.val() % 1 === 0"}},
         },
