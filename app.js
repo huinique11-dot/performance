@@ -114,7 +114,7 @@ try {
   fatal = "Firebase 익명 로그인에 실패했습니다. Firebase 콘솔 → Authentication → 로그인 방법에서 '익명'을 사용 설정해 주세요. (" + (e.code || e.message) + ")";
 }
 if (uid) {
-  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
+  listen("pub", "pub", v => { S.pub = v || {}; loaded = true; syncCrit(); checkChime(); if (isJudge && myJid && !!jdg(myJid)?.head !== !!unsubs.headscores) startHead(myJid); }, e => { fatal = "데이터를 읽을 수 없습니다. 보안 규칙이 게시되었는지 확인해 주세요. (" + e.message + ")"; });
   if (localStorage.getItem(LS("admin"))) startAdmin();
   if (localStorage.getItem(LS("judge"))) startJudge(localStorage.getItem(LS("judge")));
   if (H0.view === "judge" && H0.args.length >= 2) qrLogin(H0.args[0], H0.args[1]);
@@ -269,6 +269,20 @@ function publishResults(step) {
     classes: ranked.filter(r => r.ai === ai).map(r => ({ name: r.c.name, title: r.c.title || "" })) }))
     .filter(t => shown.has(t.ai));
   return adm(() => U({ "pub/live/reveal": step, "pub/results": step ? { tiers } : null }));
+}
+
+/* ---------------- 인터미션 종 ---------------- */
+// 관리자가 '종 울리기'를 누르면 pub/live/chime 에 시각이 들어가고, 발표 화면이 그 소리를 낸다
+const PAGE_T0 = Date.now();
+let chimeAudio = null, lastChime = null, soundOn = false;
+function chime() { if (!chimeAudio) { chimeAudio = new Audio("intermission.mp3"); chimeAudio.preload = "auto"; } return chimeAudio; }
+function playChime() { const a = chime(); a.currentTime = 0; return a.play(); }
+function checkChime() {
+  const t = +(live().chime || 0);
+  if (lastChime === null) { lastChime = t; return; }   // 화면을 연 순간의 값은 울리지 않음
+  if (t === lastChime) return; lastChime = t;
+  if (parseHash().view !== "present" || !t || Date.now() - t > 60000 || t < PAGE_T0 - 5000) return;
+  playChime().catch(() => toast("소리를 켜려면 발표 화면을 한 번 눌러 주세요", 4000));
 }
 
 /* ---------------- 공통 화면 ---------------- */
@@ -503,6 +517,11 @@ function adminPresent() {
     <button class="btn ghost sm" data-act="rev0">처음으로 (모두 숨기기)</button>
     ${!live().locked ? `<div class="banner" style="margin-top:12px">아직 채점이 마감되지 않았습니다. 발표 전에 '진행' 탭에서 마감해 주세요.</div>` : ""}
   </div>
+  <div class="card">
+    <h3>인터미션 종</h3>
+    <p class="muted">쉬는 시간 시작·끝을 알리는 종입니다. 누르면 <b>강당 발표 화면</b>에서 울립니다 (발표 화면을 연 뒤 화면을 한 번 눌러 소리를 켜 두세요). 약 15초입니다.</p>
+    <div class="row"><button class="btn red grow" data-act="chime">강당에서 종 울리기</button><button class="btn ghost" data-act="chimehere">이 기기에서 미리 듣기</button></div>
+  </div>
   <a href="#${CONTEST}/present" target="_blank" rel="noopener"><button class="btn block">발표 화면 새 창으로 열기</button></a>`;
 }
 
@@ -647,7 +666,7 @@ async function initDefaults() {
 /* ---------------- 발표 화면 ---------------- */
 function viewPresent() {
   const L = live(), step = L.reveal || 0;
-  const fsBtn = `<button class="fs" data-act="fs">전체화면</button>`;
+  const fsBtn = `<button class="fs" data-act="fs">전체화면</button><button class="fs" style="right:auto;left:16px" data-act="soundon">${soundOn ? "🔔 종 소리 켜짐" : "🔕 눌러서 종 소리 켜기"}</button>`;
   const tiers = (pub().results && pub().results.tiers) ? Object.values(pub().results.tiers) : [];
   if (!step || !tiers.length) {
     const c = L.current && cls(L.current);
@@ -837,6 +856,12 @@ document.addEventListener("input", e => {
   const sm = document.getElementById("critSum"); if (sm) sm.textContent = ui.crit.list.reduce((a, x) => a + (+x.max || 0), 0) + "점";
   if (f === "name") { const o = document.querySelector(`[data-cf=tie] option[value="${k.id}"]`); if (o) o.textContent = el.value; }
 });
+// 브라우저는 사람이 한 번 누르기 전에는 소리를 막는다: 발표 화면을 누르면 소리를 미리 허락받아 둔다
+function soundUnlock() {
+  if (soundOn) return; const a = chime(); a.muted = true;
+  a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; soundOn = true; render(true); }).catch(() => { a.muted = false; });
+}
+document.addEventListener("pointerdown", () => { if (parseHash().view === "present") soundUnlock(); });
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
   const a = b.dataset.act, cid = b.dataset.cid, jid = b.dataset.jid;
@@ -977,6 +1002,9 @@ document.addEventListener("click", async e => {
       if (!confirm("모든 점수와 시간 초과 감점을 삭제할까요? 되돌릴 수 없습니다. (학급·심사위원·심사기준은 남습니다)")) return;
       return adm(() => U({ scores: null, "pub/penalty": null, "pub/live/reveal": 0, "pub/live/locked": false, "pub/live/current": null, "pub/results": null }), "점수를 모두 지웠습니다");
     case "print": return window.print();
-    case "fs": return document.documentElement.requestFullscreen?.();
+    case "fs": soundUnlock(); return document.documentElement.requestFullscreen?.();
+    case "soundon": soundUnlock(); return;
+    case "chime": return adm(() => W("pub/live/chime", Date.now()), "강당 발표 화면에서 종을 울립니다");
+    case "chimehere": return playChime().catch(() => toast("소리를 재생하지 못했습니다"));
   }
 });
